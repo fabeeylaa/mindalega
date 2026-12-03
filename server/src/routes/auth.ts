@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
@@ -8,8 +9,41 @@ import { seedDemoDataForUser, seedStarterDataForUser } from '../db/demoData.js';
 import { requireAuth, signToken, uid } from '../lib/auth.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { getUserOrThrow } from '../lib/state.js';
+import { env } from '../env.js';
+import { sendVerificationEmail } from '../services/mailer.js';
 
 export const authRouter = Router();
+
+const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // link verifikasi berlaku 24 jam
+const RESEND_COOLDOWN_MS = 60 * 1000; // kirim ulang paling cepat tiap 60 detik
+
+const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
+
+/**
+ * Buat token verifikasi baru, simpan HASH-nya di database, lalu kirim link ke email.
+ * Token asli hanya ada di link email, jadi kalau database bocor token tidak bisa dipakai.
+ */
+async function issueVerification(user: typeof users.$inferSelect) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = new Date();
+  await db
+    .update(users)
+    .set({
+      verifyTokenHash: sha256(token),
+      verifyTokenExpiresAt: new Date(now.getTime() + VERIFY_TOKEN_TTL_MS),
+      verifyEmailSentAt: now,
+    })
+    .where(eq(users.id, user.id));
+  const link = `${env.appUrl}/api/auth/verify?token=${token}`;
+  await sendVerificationEmail(user.email!, user.name, link);
+}
+
+const notVerifiedError = () =>
+  new HttpError(
+    403,
+    'Email kamu belum diverifikasi. Cek inbox (atau folder spam) dan klik link verifikasinya dulu ya.',
+    'EMAIL_NOT_VERIFIED',
+  );
 
 const publicUser = (u: typeof users.$inferSelect) => ({
   id: u.id,
@@ -47,14 +81,19 @@ const registerSchema = z.object({
 /**
  * Daftar akun baru.
  * 1. Validasi input (zod)  2. Cek email belum dipakai  3. Hash password (bcrypt)
- * 4. Simpan user + data awal kosong  5. Kirim token JWT supaya langsung masuk.
+ * 4. Simpan user (belum terverifikasi) + data awal kosong  5. Kirim link verifikasi ke email.
  */
 authRouter.post(
   '/register',
   asyncHandler(async (req, res) => {
     const body = parseBody(registerSchema, req.body);
     const [existing] = await db.select().from(users).where(eq(users.email, body.email));
-    if (existing) throw new HttpError(409, 'Email ini sudah terdaftar. Coba masuk saja.');
+    if (existing) {
+      if (!existing.emailVerifiedAt) {
+        throw new HttpError(409, 'Email ini sudah didaftarkan tapi belum diverifikasi. Cek emailmu atau kirim ulang link-nya.', 'EMAIL_NOT_VERIFIED');
+      }
+      throw new HttpError(409, 'Email ini sudah terdaftar. Coba masuk saja.');
+    }
 
     const user = await db.transaction(async (tx) => {
       const [created] = await tx
@@ -63,13 +102,67 @@ authRouter.post(
           name: body.name,
           email: body.email,
           passwordHash: await bcrypt.hash(body.password, 10),
+          // emailVerifiedAt sengaja dikosongkan: akun belum aktif sampai link diklik.
         })
         .returning();
       await seedStarterDataForUser(tx, created.id, created.name);
       return created;
     });
 
-    res.status(201).json({ token: signToken(user.id), user: publicUser(user) });
+    await issueVerification(user);
+
+    // Tidak ada token JWT di sini: user belum boleh masuk sebelum verifikasi.
+    res.status(201).json({ needsVerification: true, email: user.email });
+  }),
+);
+
+/**
+ * Link dari email mengarah ke sini. Kalau token cocok & belum kedaluwarsa,
+ * akun ditandai terverifikasi, lalu browser diarahkan kembali ke aplikasi.
+ */
+authRouter.get(
+  '/verify',
+  asyncHandler(async (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const [user] = token
+      ? await db.select().from(users).where(eq(users.verifyTokenHash, sha256(token)))
+      : [];
+
+    if (!user) return res.redirect(`${env.appUrl}/?verify=invalid`);
+    if (!user.verifyTokenExpiresAt || user.verifyTokenExpiresAt < new Date()) {
+      return res.redirect(`${env.appUrl}/?verify=expired`);
+    }
+
+    await db
+      .update(users)
+      .set({ emailVerifiedAt: new Date(), verifyTokenHash: null, verifyTokenExpiresAt: null })
+      .where(eq(users.id, user.id));
+    res.redirect(`${env.appUrl}/?verify=success`);
+  }),
+);
+
+const resendSchema = z.object({
+  email: z
+    .string({ error: 'Email wajib diisi.' })
+    .trim()
+    .toLowerCase()
+    .pipe(z.email('Format email belum benar.')),
+});
+
+/** Kirim ulang link verifikasi. Jawabannya selalu sama supaya orang lain tidak bisa menebak email mana yang terdaftar. */
+authRouter.post(
+  '/resend-verification',
+  asyncHandler(async (req, res) => {
+    const { email } = parseBody(resendSchema, req.body);
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    if (user && !user.emailVerifiedAt) {
+      const last = user.verifyEmailSentAt?.getTime() ?? 0;
+      if (Date.now() - last < RESEND_COOLDOWN_MS) {
+        throw new HttpError(429, 'Tunggu sebentar ya, coba kirim ulang 1 menit lagi.');
+      }
+      await issueVerification(user);
+    }
+    res.json({ ok: true, message: 'Kalau email itu terdaftar dan belum diverifikasi, link baru sudah dikirim.' });
   }),
 );
 
@@ -91,6 +184,8 @@ authRouter.post(
     if (!user?.passwordHash || !(await bcrypt.compare(body.password, user.passwordHash))) {
       throw new HttpError(401, 'Email atau password salah.');
     }
+    // Password benar tapi email belum diverifikasi -> tolak dulu.
+    if (user.email && !user.emailVerifiedAt) throw notVerifiedError();
     res.json({ token: signToken(user.id), user: publicUser(user) });
   }),
 );

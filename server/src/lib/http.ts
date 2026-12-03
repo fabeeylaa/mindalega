@@ -2,9 +2,10 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 
 export class HttpError extends Error {
-  constructor(
+    constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -21,7 +22,7 @@ export function asyncHandler(
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+      res.status(err.status).json({ error: err.message, code: err.code });
     return;
   }
   if (err instanceof ZodError) {

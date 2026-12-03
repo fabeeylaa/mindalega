@@ -28,6 +28,7 @@ await db.transaction(async (tx) => {
         passwordHash: await bcrypt.hash(DEMO_PASSWORD, 10),
         name: 'Dina',
         onboardingDone: true,
+        emailVerifiedAt: new Date(),
       })
       .returning();
   }
