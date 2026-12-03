@@ -117,27 +117,30 @@ export const api = {
   downgradeToFree: () => apiRequest<SubscriptionInfo>('/subscription/downgrade', { method: 'POST' }),
 };
 
+/** Akun demo yang dibuat oleh `npm run db:seed` (dipakai link "Pakai akun demo"). */
+export const DEMO_ACCOUNT = { email: 'dina@sehatjiwa.id', password: 'sehatjiwa123' };
+
 /**
- * Dipanggil sekali saat aplikasi dibuka: pastikan ada sesi (token JWT),
- * lalu ambil state user + daftar psikolog dari server.
- * Kalau belum pernah login, otomatis dibuatkan akun tamu berisi data contoh.
+ * Dipanggil saat aplikasi dibuka dan setelah login/daftar berhasil.
+ * - Belum ada token JWT  -> kembalikan null, App menampilkan halaman Masuk/Daftar.
+ * - Token kedaluwarsa / akun tidak ada (401) -> token dihapus, juga kembali null.
+ * - Token valid -> ambil state user + daftar psikolog dari server.
  */
 export async function bootstrapSession(): Promise<{
   user: ApiUser;
   state: SehatJiwaState;
   psychologists: Psychologist[];
-}> {
-  if (!getToken()) await api.loginAsGuest();
+} | null> {
+  if (!getToken()) return null;
   let stateRes: StateResponse;
   try {
     stateRes = await api.getState();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
-      await api.loginAsGuest();
-      stateRes = await api.getState();
-    } else {
-      throw err;
+      setToken(null);
+      return null;
     }
+    throw err;
   }
   const psychologists = await api.getPsychologists();
   return { ...stateRes, psychologists };

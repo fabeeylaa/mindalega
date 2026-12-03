@@ -41,6 +41,10 @@ export const users = pgTable('users', {
   shareSummaryToPsychologist: boolean('share_summary').notNull().default(true),
   dailyJournalCount: integer('daily_journal_count').notNull().default(0),
   dailyJournalDate: date('daily_journal_date'),
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  verifyTokenHash: text('verify_token_hash'),
+  verifyTokenExpiresAt: timestamp('verify_token_expires_at', { withTimezone: true }),
+  verifyEmailSentAt: timestamp('verify_email_sent_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

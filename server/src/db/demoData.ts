@@ -11,7 +11,7 @@ import {
   subscriptions,
   users,
 } from './schema.js';
-import { isoDate } from '../lib/dates.js';
+import { clockTime, isoDate } from '../lib/dates.js';
 
 type Mood = 'tenang' | 'biasa' | 'cemas' | 'sedih' | 'kewalahan';
 type Kind = 'bunga_mint' | 'daun_teal' | 'batu_peach' | 'embun_lilac' | 'kelopak_peach';
@@ -122,4 +122,27 @@ export async function seedDemoDataForUser(tx: Tx, userId: string, name = 'Dina')
       time: 'Kemarin',
     },
   ]);
+}
+
+/**
+ * Data awal untuk akun yang BARU DAFTAR lewat halaman Register.
+ * Beda dengan seedDemoDataForUser(): di sini tidak ada jadwal, mood, atau
+ * pesan palsu. User mulai dari nol, cuma dapat paket gratis + sapaan pembuka
+ * di Jurnal Mood supaya layarnya tidak kosong melompong.
+ */
+export async function seedStarterDataForUser(tx: Tx, userId: string, name: string) {
+  await tx
+    .update(users)
+    .set({ dailyJournalCount: 0, dailyJournalDate: isoDate(0) })
+    .where(eq(users.id, userId));
+
+  await tx.insert(subscriptions).values({ userId, plan: 'free', trialUsed: false });
+
+  await tx.insert(journalMessages).values({
+    userId,
+    role: 'assistant',
+    text: `Hai ${name}, selamat datang di SehatJiwa. Ini ruang aman buat kamu cerita apa aja. Lagi ngerasain apa hari ini?`,
+    timestamp: clockTime(),
+    chips: ['Lagi banyak pikiran', 'Susah tidur', 'Cuma pengen cerita'],
+  });
 }

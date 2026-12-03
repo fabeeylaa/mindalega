@@ -19,6 +19,7 @@ import type {
 } from '../types/sehatjiwa';
 
 interface ConsultationRoomViewProps {
+  userName: string;
   booking: Booking | null;
   psychologist: Psychologist;
   anonymousMode: boolean;
@@ -35,6 +36,7 @@ const PSYCH_REPLIES = [
 ];
 
 export function ConsultationRoomView({
+  userName,
   booking,
   psychologist,
   anonymousMode,
@@ -60,7 +62,7 @@ export function ConsultationRoomView({
     {
       id: 'c2',
       sender: 'psychologist',
-      text: `Halo ${anonymousMode ? aliasName : 'Dina'}, aku ${psychologist.name}. Hari ini pengen cerita tentang apa dulu nih?`,
+      text: `Halo ${anonymousMode ? aliasName : userName}, aku ${psychologist.name}. Hari ini pengen cerita tentang apa dulu nih?`,
       timestamp: '19:31',
     },
   ]);
@@ -74,7 +76,7 @@ export function ConsultationRoomView({
 
   const mins = String(Math.floor(seconds / 60)).padStart(2, '0');
   const secs = String(seconds % 60).padStart(2, '0');
-  const displayName = anonymousMode ? aliasName : 'Dina';
+  const displayName = anonymousMode ? aliasName : userName;
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();

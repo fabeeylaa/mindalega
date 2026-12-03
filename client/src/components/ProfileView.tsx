@@ -1,9 +1,15 @@
 import React from 'react';
-import { Bell, ChevronRight, GraduationCap, RotateCcw, Shield, SlidersHorizontal } from 'lucide-react';
+import { Bell, ChevronRight, GraduationCap, LogOut, RotateCcw, Shield, SlidersHorizontal } from 'lucide-react';
 import type { ScreenId, SubscriptionInfo } from '../types/sehatjiwa';
 import { getRemainingTrialDays, hasPlusAccess } from '../utils/logic';
 
 interface ProfileViewProps {
+  userName: string;
+  userEmail: string | null;
+  isGuest: boolean;
+  /** Tombol reset data contoh hanya untuk akun tamu / akun demo, supaya data asli user tidak terhapus. */
+  canResetDemo: boolean;
+  onLogout: () => void;
   completedSessions: number;
   checkInDays: number;
   gardenCount: number;
@@ -21,6 +27,11 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({
+  userName,
+  userEmail,
+  isGuest,
+  canResetDemo,
+  onLogout,
   completedSessions,
   checkInDays,
   gardenCount,
@@ -38,6 +49,13 @@ export function ProfileView({
 }: ProfileViewProps) {
   const plusActive = hasPlusAccess(subscription);
   const remainingTrialDays = getRemainingTrialDays(subscription);
+  const initials =
+    userName
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('') || 'SJ';
 
   return (
     <div className="bg-white pb-10" data-testid="profile-view">
@@ -45,10 +63,12 @@ export function ProfileView({
       <div className="relative bg-[#2E7D6E] text-white pt-6 pb-16 px-5 rounded-b-[36px]">
         <div className="flex flex-col items-center text-center">
           <div className="w-[84px] h-[84px] rounded-full bg-[#E3F0EC] border-4 border-white text-[#2E7D6E] flex items-center justify-center text-[28px] font-bold shadow-sm">
-            DP
+            {initials}
           </div>
-          <h2 className="text-[20px] font-bold mt-3">Dina Pratama</h2>
-          <p className="text-[13px] text-white/85">Mahasiswi & Desainer Produk · 22 tahun</p>
+          <h2 className="text-[20px] font-bold mt-3">{userName}</h2>
+          <p className="text-[13px] text-white/85">
+            {isGuest ? 'Akun tamu · data belum tersimpan permanen' : userEmail}
+          </p>
         </div>
       </div>
 
@@ -201,12 +221,24 @@ export function ProfileView({
 
         <button
           type="button"
+          onClick={onLogout}
+          className="w-full min-h-[48px] rounded-[12px] border border-[#E4ECE9] text-[#C2553A] hover:bg-[#FDECE4] text-[14px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+          data-testid="profile-logout"
+        >
+          <LogOut size={17} />
+          <span>{isGuest ? 'Keluar & buat akun' : 'Keluar'}</span>
+        </button>
+
+        {canResetDemo && (
+        <button
+          type="button"
           onClick={onResetDemo}
           className="w-full min-h-[44px] rounded-[12px] text-[#6F7F7A] hover:text-[#1F2A27] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <RotateCcw size={15} />
           <span>Reset data contoh ke awal</span>
         </button>
+        )}
       </div>
     </div>
   );

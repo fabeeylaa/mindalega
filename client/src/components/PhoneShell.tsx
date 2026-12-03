@@ -15,6 +15,8 @@ import type { ScreenId } from '../types/sehatjiwa';
 interface PhoneShellProps {
   currentScreen: ScreenId;
   title?: string;
+  /** Nama user yang login, untuk sapaan di Beranda. */
+  userName?: string;
   showBack?: boolean;
   onBack?: () => void;
   onNavigate: (screen: ScreenId) => void;
@@ -25,9 +27,19 @@ interface PhoneShellProps {
   children: React.ReactNode;
 }
 
+/** Sapaan sesuai jam di perangkat user. */
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 11) return 'Selamat pagi';
+  if (h < 15) return 'Selamat siang';
+  if (h < 18) return 'Selamat sore';
+  return 'Selamat malam';
+}
+
 export function PhoneShell({
   currentScreen,
   title,
+  userName = 'Kamu',
   showBack = false,
   onBack,
   onNavigate,
@@ -93,7 +105,7 @@ export function PhoneShell({
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-[#6F7F7A] leading-tight">SehatJiwa</p>
                   <h1 className="text-[16px] font-bold text-[#1F2A27] leading-tight whitespace-nowrap">
-                    Selamat malam, Dina
+                    {greeting()}, {userName}
                   </h1>
                 </div>
               ) : (

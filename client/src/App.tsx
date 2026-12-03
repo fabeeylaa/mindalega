@@ -16,7 +16,8 @@ import {
   hasPlusAccess,
   moodToGardenInfo,
 } from './utils/logic';
-import { api, bootstrapSession } from './api/sehatjiwa';
+import { api, bootstrapSession, DEMO_ACCOUNT, type ApiUser } from './api/sehatjiwa';
+import { AuthView } from './components/AuthView';
 import { PhoneShell } from './components/PhoneShell';
 import { OnboardingView } from './components/OnboardingView';
 import { HomeView } from './components/HomeView';
@@ -35,7 +36,7 @@ import { PremiumView } from './components/PremiumView';
 
 const SCREEN_TITLES: Record<ScreenId, string> = {
   onboarding: 'SehatJiwa',
-  beranda: 'Selamat malam, Dina',
+  beranda: 'Beranda',
   jadwal: 'Jadwal saya',
   pesan: 'Pesan',
   profil: 'Profil saya',
@@ -53,20 +54,27 @@ const SCREEN_TITLES: Record<ScreenId, string> = {
 const ROOT_TABS: ScreenId[] = ['beranda', 'jadwal', 'pesan', 'profil', 'taman-tenang'];
 
 /**
- * Pembungkus: ambil data dari backend (Express + PostgreSQL) dulu,
- * baru tampilkan aplikasi. Tampilan aplikasinya sendiri tidak berubah.
+ * Pembungkus: cek dulu apakah user sudah login (punya token JWT).
+ * - Belum login  -> tampilkan halaman Masuk/Daftar (AuthView).
+ * - Sudah login  -> ambil data dari backend (Express + PostgreSQL), lalu buka aplikasi.
  */
 export default function App() {
   const [boot, setBoot] = useState<{
+    user: ApiUser;
     state: SehatJiwaState;
     psychologists: Psychologist[];
   } | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setBootError(null);
+    setNeedsAuth(false);
     bootstrapSession()
-      .then(({ state, psychologists }) => setBoot({ state, psychologists }))
+      .then((result) => {
+        if (result) setBoot(result);
+        else setNeedsAuth(true);
+      })
       .catch((err: unknown) =>
         setBootError(err instanceof Error ? err.message : 'Gagal terhubung ke server.'),
       );
@@ -75,6 +83,16 @@ export default function App() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleLogout = useCallback(() => {
+    api.logout();
+    setBoot(null);
+    setNeedsAuth(true);
+  }, []);
+
+  if (needsAuth) {
+    return <AuthView onAuthenticated={() => load()} />;
+  }
 
   if (!boot) {
     return (
@@ -102,16 +120,32 @@ export default function App() {
     );
   }
 
-  return <SehatJiwaApp initialState={boot.state} psychologists={boot.psychologists} />;
+  // key={user.id}: kalau ganti akun, seluruh state aplikasi di-reset bersih.
+  return (
+    <SehatJiwaApp
+      key={boot.user.id}
+      user={boot.user}
+      initialState={boot.state}
+      psychologists={boot.psychologists}
+      onLogout={handleLogout}
+    />
+  );
 }
 
 function SehatJiwaApp({
+  user,
   initialState,
   psychologists,
+  onLogout,
 }: {
+  user: ApiUser;
   initialState: SehatJiwaState;
   psychologists: Psychologist[];
+  onLogout: () => void;
 }) {
+  // Nama yang tampil di aplikasi = nama saat daftar (bukan lagi "Dina" tetap).
+  const userName = user.name.trim().split(/\s+/)[0] || 'Kamu';
+  const canResetDemo = user.isGuest || user.email === DEMO_ACCOUNT.email;
   const [appState, setAppState] = useState<SehatJiwaState>(initialState);
 
   const initialScreen = useMemo<ScreenId>(() => {
@@ -395,6 +429,7 @@ function SehatJiwaApp({
     <PhoneShell
       currentScreen={currentScreen}
       title={SCREEN_TITLES[currentScreen]}
+      userName={userName}
       showBack={showBack}
       onBack={goBack}
       onNavigate={navigate}
@@ -421,6 +456,7 @@ function SehatJiwaApp({
 
       {currentScreen === 'beranda' && (
         <HomeView
+          userName={userName}
           todayMood={appState.todayMood}
           moodHistory={appState.moodHistory}
           psychologists={psychologists}
@@ -489,6 +525,7 @@ function SehatJiwaApp({
 
       {currentScreen === 'ruang-konsultasi' && (
         <ConsultationRoomView
+          userName={userName}
           booking={activeBooking}
           psychologist={activePsychologist}
           anonymousMode={appState.anonymousMode}
@@ -532,6 +569,11 @@ function SehatJiwaApp({
 
       {currentScreen === 'profil' && (
         <ProfileView
+          userName={user.name}
+          userEmail={user.email}
+          isGuest={user.isGuest}
+          canResetDemo={canResetDemo}
+          onLogout={onLogout}
           completedSessions={appState.bookings.filter((b) => b.status === 'selesai').length}
           checkInDays={appState.moodHistory.length}
           gardenCount={appState.gardenElements.length}

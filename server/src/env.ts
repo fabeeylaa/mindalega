@@ -17,5 +17,16 @@ export const env = {
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
   clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:3000',
-  timezone: process.env.APP_TIMEZONE ?? 'Asia/Jakarta',
+    timezone: process.env.APP_TIMEZONE ?? 'Asia/Jakarta',
+  // Alamat frontend, dipakai untuk membuat link verifikasi di email.
+  appUrl: (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, ''),
+  // SMTP untuk kirim email verifikasi. Kalau SMTP_HOST kosong, link verifikasi
+  // cukup dicetak di console server (praktis untuk tes lokal).
+  smtp: {
+    host: process.env.SMTP_HOST ?? '',
+    port: Number(process.env.SMTP_PORT ?? 465),
+    user: process.env.SMTP_USER ?? '',
+    pass: process.env.SMTP_PASS ?? '',
+  },
+  mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || 'SehatJiwa <no-reply@sehatjiwa.local>',
 };

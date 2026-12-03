@@ -18,6 +18,7 @@ import {
 import { FeelingCircleIcon, OrganicMoodShape, PsychologistAvatar } from './MoodVisuals';
 
 interface HomeViewProps {
+  userName: string;
   todayMood: MoodType | null;
   moodHistory: MoodCheckIn[];
   psychologists: Psychologist[];
@@ -29,6 +30,7 @@ interface HomeViewProps {
 }
 
 export function HomeView({
+  userName,
   todayMood,
   moodHistory,
   psychologists,
@@ -218,7 +220,7 @@ export function HomeView({
           <section className="rounded-[16px] bg-[#EEF4F2] p-4 flex items-center justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <p className="text-[12px] font-semibold text-[#2E7D6E]">
-                Senang dengarnya, Dina
+                Senang dengarnya, {userName}
               </p>
               <h3 className="text-[16px] font-bold text-[#1F2A27] leading-snug text-balance">
                 Catat hal baik hari ini di Jurnal Mood
