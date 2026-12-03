@@ -1,0 +1,588 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatIsoDateOffset } from './data/seedData';
+import type {
+  GardenElement,
+  JournalMessage,
+  MoodType,
+  Psychologist,
+  ScreeningResult,
+  ScreenId,
+  SehatJiwaState,
+  SessionMode,
+} from './types/sehatjiwa';
+import {
+  computeGardenPlacement,
+  getRemainingFreeJournalMessages,
+  hasPlusAccess,
+  moodToGardenInfo,
+} from './utils/logic';
+import { api, bootstrapSession } from './api/sehatjiwa';
+import { PhoneShell } from './components/PhoneShell';
+import { OnboardingView } from './components/OnboardingView';
+import { HomeView } from './components/HomeView';
+import { FeelingsView } from './components/FeelingsView';
+import { PsychologistListView } from './components/PsychologistListView';
+import { PsychologistDetailView } from './components/PsychologistDetailView';
+import { ScheduleView } from './components/ScheduleView';
+import { ConsultationRoomView } from './components/ConsultationRoomView';
+import { ScreeningView } from './components/ScreeningView';
+import { JournalChatView } from './components/JournalChatView';
+import { InboxView } from './components/InboxView';
+import { ProfileView } from './components/ProfileView';
+import { EmergencyView } from './components/EmergencyView';
+import { TamanTenangView } from './components/TamanTenangView';
+import { PremiumView } from './components/PremiumView';
+
+const SCREEN_TITLES: Record<ScreenId, string> = {
+  onboarding: 'SehatJiwa',
+  beranda: 'Selamat malam, Dina',
+  jadwal: 'Jadwal saya',
+  pesan: 'Pesan',
+  profil: 'Profil saya',
+  'taman-tenang': 'Tenangkan Aku',
+  perasaan: 'Cari lewat perasaan',
+  'daftar-psikolog': 'Pilih Psikolog',
+  'detail-psikolog': 'Profil Psikolog',
+  'ruang-konsultasi': 'Ruang Konsultasi',
+  skrining: 'Cek Perasaan',
+  jurnal: 'Jurnal Mood',
+  darurat: 'Bantuan Darurat',
+  premium: 'SehatJiwa Plus',
+};
+
+const ROOT_TABS: ScreenId[] = ['beranda', 'jadwal', 'pesan', 'profil', 'taman-tenang'];
+
+/**
+ * Pembungkus: ambil data dari backend (Express + PostgreSQL) dulu,
+ * baru tampilkan aplikasi. Tampilan aplikasinya sendiri tidak berubah.
+ */
+export default function App() {
+  const [boot, setBoot] = useState<{
+    state: SehatJiwaState;
+    psychologists: Psychologist[];
+  } | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setBootError(null);
+    bootstrapSession()
+      .then(({ state, psychologists }) => setBoot({ state, psychologists }))
+      .catch((err: unknown) =>
+        setBootError(err instanceof Error ? err.message : 'Gagal terhubung ke server.'),
+      );
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (!boot) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#EEF4F2] px-6">
+        <div className="text-center">
+          <p className="text-[15px] font-semibold text-[#2E7D6E]">SehatJiwa</p>
+          {bootError ? (
+            <>
+              <p className="mt-2 text-[13px] text-[#6F7F7A]">
+                Belum bisa terhubung ke server. ({bootError})
+              </p>
+              <button
+                type="button"
+                onClick={load}
+                className="mt-3 min-h-[38px] px-4 rounded-[10px] bg-[#2E7D6E] text-white text-[13px] font-semibold cursor-pointer"
+              >
+                Coba lagi
+              </button>
+            </>
+          ) : (
+            <p className="mt-2 text-[13px] text-[#6F7F7A]">Menyiapkan ruang tenangmu...</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return <SehatJiwaApp initialState={boot.state} psychologists={boot.psychologists} />;
+}
+
+function SehatJiwaApp({
+  initialState,
+  psychologists,
+}: {
+  initialState: SehatJiwaState;
+  psychologists: Psychologist[];
+}) {
+  const [appState, setAppState] = useState<SehatJiwaState>(initialState);
+
+  const initialScreen = useMemo<ScreenId>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        return 'beranda';
+      }
+    }
+    return appState.onboardingDone ? 'beranda' : 'onboarding';
+  }, [appState.onboardingDone]);
+
+  const [historyStack, setHistoryStack] = useState<ScreenId[]>([initialScreen]);
+  const [selectedFeelingId, setSelectedFeelingId] = useState<string | null>(null);
+  const [selectedPsychologistId, setSelectedPsychologistId] = useState<string>('nadia');
+  const [activeBookingId, setActiveBookingId] = useState<string | null>(
+    () => initialState.bookings.find((b) => b.status === 'akan_datang')?.id ?? null,
+  );
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const currentScreen = historyStack[historyStack.length - 1];
+
+  // Simpan perubahan ke server. Tampilan sudah diperbarui duluan (optimistic),
+  // kalau server gagal, user diberi tahu lewat toast.
+  const sync = useCallback(<T,>(request: Promise<T>, onSuccess?: (data: T) => void) => {
+    request.then(onSuccess).catch((err: unknown) => {
+      setToastMessage(
+        err instanceof Error ? `Gagal menyimpan ke server: ${err.message}` : 'Gagal menyimpan ke server.',
+      );
+    });
+  }, []);
+
+  const updateSettings = useCallback(
+    (patch: Parameters<typeof api.updateSettings>[0]) => {
+      setAppState((prev) => ({ ...prev, ...patch }));
+      sync(api.updateSettings(patch));
+    },
+    [sync],
+  );
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = window.setTimeout(() => setToastMessage(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [toastMessage]);
+
+  const navigate = useCallback((next: ScreenId) => {
+    setHistoryStack((prev) => {
+      if (prev[prev.length - 1] === next) return prev;
+      if (ROOT_TABS.includes(next)) {
+        return [next];
+      }
+      return [...prev, next];
+    });
+  }, []);
+
+  const goBack = useCallback(() => {
+    setHistoryStack((prev) => {
+      if (prev.length <= 1) return ['beranda'];
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const handleCompleteOnboarding = () => {
+    updateSettings({ onboardingDone: true });
+    setHistoryStack(['beranda']);
+  };
+
+  const handleSelectMood = (mood: MoodType) => {
+    const today = formatIsoDateOffset(0);
+    setAppState((prev) => {
+      const filtered = prev.moodHistory.filter((m) => m.date !== today);
+      return {
+        ...prev,
+        todayMood: mood,
+        moodHistory: [...filtered, { id: `mood-${today}`, date: today, mood }],
+      };
+    });
+    sync(api.checkInMood(mood, today));
+  };
+
+  // Jumlah elemen taman disimpan di ref supaya posisi elemen baru bisa dihitung
+  // langsung (tanpa bergantung pada kapan React menjalankan updater setState).
+  const gardenCountRef = useRef(appState.gardenElements.length);
+  useEffect(() => {
+    gardenCountRef.current = appState.gardenElements.length;
+  }, [appState.gardenElements.length]);
+
+  const handleGrowGardenElement = useCallback((mood: MoodType): GardenElement => {
+    const today = formatIsoDateOffset(0);
+    const info = moodToGardenInfo(mood);
+    const pos = computeGardenPlacement(gardenCountRef.current);
+    gardenCountRef.current += 1;
+    const created: GardenElement = {
+      id: crypto.randomUUID(),
+      date: today,
+      createdAt: new Date().toISOString(),
+      mood,
+      kind: info.kind,
+      x: pos.x,
+      z: pos.z,
+      rotation: pos.rotation,
+      scale: pos.scale,
+    };
+    setAppState((prev) => ({
+      ...prev,
+      gardenElements: [...prev.gardenElements, created],
+    }));
+    sync(api.growGardenElement(created));
+    return created;
+  }, [sync]);
+
+  const handleBookSession = async (payload: {
+    psychologistId: string;
+    date: string;
+    timeSlot: string;
+    period: 'pagi' | 'siang' | 'malam';
+    mode: SessionMode;
+  }) => {
+    const psych = psychologists.find((p) => p.id === payload.psychologistId);
+    try {
+      // Booking dibuat di server; server juga mengirim pesan konfirmasi ke kotak masuk.
+      const { booking, inbox } = await api.createBooking(payload);
+      setAppState((prev) => ({
+        ...prev,
+        bookings: [booking, ...prev.bookings],
+        inbox,
+      }));
+      setActiveBookingId(booking.id);
+      setToastMessage(`Sesi dengan ${psych?.name ?? 'psikolog'} berhasil dipesan.`);
+      navigate('jadwal');
+    } catch (err) {
+      setToastMessage(err instanceof Error ? err.message : 'Gagal memesan sesi. Coba lagi ya.');
+    }
+  };
+
+  const handleJoinSession = (bookingId: string) => {
+    const bk = appState.bookings.find((b) => b.id === bookingId);
+    if (bk) {
+      setSelectedPsychologistId(bk.psychologistId);
+      setActiveBookingId(bk.id);
+    }
+    navigate('ruang-konsultasi');
+  };
+
+  const handleEndCall = (bookingId?: string) => {
+    if (bookingId) {
+      setAppState((prev) => ({
+        ...prev,
+        bookings: prev.bookings.map((b) =>
+          b.id === bookingId ? { ...b, status: 'selesai' } : b,
+        ),
+      }));
+      sync(api.updateBooking(bookingId, { status: 'selesai' }));
+    }
+    setToastMessage('Sesi konsultasi telah selesai.');
+    navigate('jadwal');
+  };
+
+  const handleRescheduleBooking = (bookingId: string, newDate: string, newSlot: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) =>
+        b.id === bookingId ? { ...b, date: newDate, timeSlot: newSlot } : b,
+      ),
+    }));
+    sync(api.updateBooking(bookingId, { date: newDate, timeSlot: newSlot }));
+    setToastMessage('Jadwal sesi berhasil diperbarui.');
+  };
+
+  const handleCancelBooking = (bookingId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) =>
+        b.id === bookingId ? { ...b, status: 'dibatalkan' } : b,
+      ),
+    }));
+    sync(api.updateBooking(bookingId, { status: 'dibatalkan' }));
+    setToastMessage('Jadwal sesi dibatalkan.');
+  };
+
+  // Pesan jurnal sudah disimpan oleh server di endpoint /api/journal/chat,
+  // di sini cukup memperbarui tampilan.
+  const handleAddJournalMessages = (newMsgs: JournalMessage[]) => {
+    setAppState((prev) => ({
+      ...prev,
+      journalMessages: [...prev.journalMessages, ...newMsgs],
+    }));
+  };
+
+  const handleCompleteScreening = (result: ScreeningResult, answers: number[]) => {
+    setAppState((prev) => ({ ...prev, screeningResult: result }));
+    sync(api.submitScreening(answers), (saved) =>
+      setAppState((prev) => ({ ...prev, screeningResult: saved })),
+    );
+  };
+
+  const handleSendInboxMessage = (conversationId: string, text: string) => {
+    const now = new Date();
+    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    setAppState((prev) => ({
+      ...prev,
+      inbox: prev.inbox.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              messages: [
+                ...c.messages,
+                { id: `u-${Date.now()}`, sender: 'user', text, time },
+              ],
+            }
+          : c,
+      ),
+    }));
+    sync(api.sendInboxMessage(conversationId, text));
+  };
+
+  const handleMarkInboxRead = (conversationId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      inbox: prev.inbox.map((c) =>
+        c.id === conversationId ? { ...c, unreadCount: 0 } : c,
+      ),
+    }));
+    sync(api.markInboxRead(conversationId));
+  };
+
+  const handleStartTrial = () => {
+    sync(api.startTrial(), (subscription) => {
+      setAppState((prev) => ({ ...prev, subscription }));
+      setToastMessage('Uji coba gratis 7 hari SehatJiwa Plus aktif!');
+    });
+  };
+
+  const handleSubscribePlus = (paymentMethod: string) => {
+    sync(api.subscribePlus(paymentMethod), (subscription) => {
+      setAppState((prev) => ({ ...prev, subscription }));
+      setToastMessage(`SehatJiwa Plus aktif lewat ${paymentMethod}.`);
+    });
+  };
+
+  const handleDowngradeToFree = () => {
+    sync(api.downgradeToFree(), (subscription) => {
+      setAppState((prev) => ({ ...prev, subscription }));
+      setToastMessage('Paket kembali ke Paket Gratis.');
+    });
+  };
+
+  const handleConsumeJournalQuota = () => {
+    const today = formatIsoDateOffset(0);
+    setAppState((prev) => {
+      const currentCount = prev.dailyJournalDate === today ? prev.dailyJournalCount : 0;
+      return {
+        ...prev,
+        dailyJournalDate: today,
+        dailyJournalCount: currentCount + 1,
+      };
+    });
+  };
+
+  const todayIso = formatIsoDateOffset(0);
+  const plusActive = hasPlusAccess(appState.subscription);
+  const usedJournalToday =
+    appState.dailyJournalDate === todayIso ? appState.dailyJournalCount : 0;
+  const remainingFreeJournalMessages = getRemainingFreeJournalMessages(
+    usedJournalToday,
+    plusActive,
+  );
+
+  const unreadCount = appState.inbox.reduce((sum, c) => sum + c.unreadCount, 0);
+  const activePsychologist =
+    psychologists.find((p) => p.id === selectedPsychologistId) ?? psychologists[0];
+  const activeBooking =
+    appState.bookings.find((b) => b.id === activeBookingId) ?? null;
+
+  const isOnboarding = currentScreen === 'onboarding';
+  const isConsultation = currentScreen === 'ruang-konsultasi';
+  const showBack = !ROOT_TABS.includes(currentScreen) && !isOnboarding;
+
+  return (
+    <PhoneShell
+      currentScreen={currentScreen}
+      title={SCREEN_TITLES[currentScreen]}
+      showBack={showBack}
+      onBack={goBack}
+      onNavigate={navigate}
+      onOpenSearch={() => {
+        setSelectedFeelingId(null);
+        navigate('daftar-psikolog');
+      }}
+      unreadCount={unreadCount}
+      hideTopBar={isOnboarding}
+      hideBottomNav={isOnboarding || isConsultation}
+    >
+      {toastMessage && (
+        <div
+          role="status"
+          className="mx-5 mt-3 rounded-[12px] bg-[#256A5D] text-white px-3.5 py-2.5 text-[13px] font-medium"
+        >
+          {toastMessage}
+        </div>
+      )}
+
+      {currentScreen === 'onboarding' && (
+        <OnboardingView onComplete={handleCompleteOnboarding} />
+      )}
+
+      {currentScreen === 'beranda' && (
+        <HomeView
+          todayMood={appState.todayMood}
+          moodHistory={appState.moodHistory}
+          psychologists={psychologists}
+          subscription={appState.subscription}
+          onSelectMood={handleSelectMood}
+          onNavigate={navigate}
+          onSelectFeeling={(feelingId) => {
+            setSelectedFeelingId(feelingId);
+            navigate('daftar-psikolog');
+          }}
+          onSelectPsychologist={(id) => {
+            setSelectedPsychologistId(id);
+            navigate('detail-psikolog');
+          }}
+        />
+      )}
+
+      {currentScreen === 'perasaan' && (
+        <FeelingsView
+          onSelectFeeling={(feelingId) => {
+            setSelectedFeelingId(feelingId);
+            navigate('daftar-psikolog');
+          }}
+          onNavigate={navigate}
+        />
+      )}
+
+      {currentScreen === 'daftar-psikolog' && (
+        <PsychologistListView
+          psychologists={psychologists}
+          selectedFeelingId={selectedFeelingId}
+          plusActive={plusActive}
+          onClearFeeling={() => setSelectedFeelingId(null)}
+          onSelectPsychologist={(id) => {
+            setSelectedPsychologistId(id);
+            navigate('detail-psikolog');
+          }}
+          onOpenPremium={() => navigate('premium')}
+        />
+      )}
+
+      {currentScreen === 'detail-psikolog' && (
+        <PsychologistDetailView
+          psychologist={activePsychologist}
+          plusActive={plusActive}
+          onOpenPremium={() => navigate('premium')}
+          onBookSession={handleBookSession}
+        />
+      )}
+
+      {currentScreen === 'jadwal' && (
+        <ScheduleView
+          bookings={appState.bookings}
+          psychologists={psychologists}
+          moodHistory={appState.moodHistory}
+          journalMessages={appState.journalMessages}
+          screeningResult={appState.screeningResult}
+          shareSummary={appState.shareSummaryToPsychologist}
+          onToggleShareSummary={(val) => updateSettings({ shareSummaryToPsychologist: val })}
+          onJoinSession={handleJoinSession}
+          onRescheduleBooking={handleRescheduleBooking}
+          onCancelBooking={handleCancelBooking}
+          onFindPsychologist={() => navigate('daftar-psikolog')}
+        />
+      )}
+
+      {currentScreen === 'ruang-konsultasi' && (
+        <ConsultationRoomView
+          booking={activeBooking}
+          psychologist={activePsychologist}
+          anonymousMode={appState.anonymousMode}
+          aliasName={appState.aliasName}
+          onToggleAnonymous={(val) => updateSettings({ anonymousMode: val })}
+          onEndCall={handleEndCall}
+          onNavigate={navigate}
+        />
+      )}
+
+      {currentScreen === 'skrining' && (
+        <ScreeningView
+          existingResult={appState.screeningResult}
+          onComplete={handleCompleteScreening}
+          onNavigate={navigate}
+        />
+      )}
+
+      {currentScreen === 'jurnal' && (
+        <JournalChatView
+          messages={appState.journalMessages}
+          currentMood={appState.todayMood}
+          moodHistory={appState.moodHistory}
+          plusActive={plusActive}
+          remainingFreeMessages={remainingFreeJournalMessages}
+          onConsumeFreeQuota={handleConsumeJournalQuota}
+          onAddMessages={handleAddJournalMessages}
+          onNavigate={navigate}
+          onOpenPremium={() => navigate('premium')}
+        />
+      )}
+
+      {currentScreen === 'pesan' && (
+        <InboxView
+          conversations={appState.inbox}
+          psychologists={psychologists}
+          onSendMessage={handleSendInboxMessage}
+          onMarkRead={handleMarkInboxRead}
+        />
+      )}
+
+      {currentScreen === 'profil' && (
+        <ProfileView
+          completedSessions={appState.bookings.filter((b) => b.status === 'selesai').length}
+          checkInDays={appState.moodHistory.length}
+          gardenCount={appState.gardenElements.length}
+          anonymousMode={appState.anonymousMode}
+          aliasName={appState.aliasName}
+          reduceMotion={appState.reduceMotionPref}
+          reminderEnabled={appState.reminderEnabled}
+          subscription={appState.subscription}
+          onToggleAnonymous={(val) => updateSettings({ anonymousMode: val })}
+          onToggleReduceMotion={(val) => updateSettings({ reduceMotionPref: val })}
+          onToggleReminder={(val) => updateSettings({ reminderEnabled: val })}
+          onResetDemo={() => {
+            sync(api.resetDemo(), ({ state }) => {
+              setAppState(state);
+              setActiveBookingId(
+                state.bookings.find((b) => b.status === 'akan_datang')?.id ?? null,
+              );
+              setToastMessage('Data contoh berhasil dikembalikan.');
+            });
+          }}
+          onNavigate={navigate}
+          onOpenPremium={() => navigate('premium')}
+        />
+      )}
+
+      {currentScreen === 'darurat' && (
+        <EmergencyView onBack={() => navigate('beranda')} />
+      )}
+
+      {currentScreen === 'taman-tenang' && (
+        <TamanTenangView
+          gardenElements={appState.gardenElements}
+          currentMood={appState.todayMood ?? 'tenang'}
+          reduceMotion={appState.reduceMotionPref}
+          plusActive={plusActive}
+          onGrowElement={handleGrowGardenElement}
+          onDone={() => navigate('beranda')}
+          onNavigate={navigate}
+          onOpenPremium={() => navigate('premium')}
+        />
+      )}
+
+      {currentScreen === 'premium' && (
+        <PremiumView
+          subscription={appState.subscription}
+          onStartTrial={handleStartTrial}
+          onSubscribePlus={handleSubscribePlus}
+          onDowngradeToFree={handleDowngradeToFree}
+          onBack={goBack}
+        />
+      )}
+    </PhoneShell>
+  );
+}

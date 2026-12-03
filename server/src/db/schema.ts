@@ -1,0 +1,202 @@
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+export const moodEnum = pgEnum('mood', ['tenang', 'biasa', 'cemas', 'sedih', 'kewalahan']);
+export const planEnum = pgEnum('subscription_plan', ['free', 'trial', 'plus']);
+export const bookingStatusEnum = pgEnum('booking_status', ['akan_datang', 'selesai', 'dibatalkan']);
+export const sessionModeEnum = pgEnum('session_mode', ['video', 'chat']);
+export const periodEnum = pgEnum('day_period', ['pagi', 'siang', 'malam']);
+export const gardenKindEnum = pgEnum('garden_kind', [
+  'bunga_mint',
+  'daun_teal',
+  'batu_peach',
+  'embun_lilac',
+  'kelopak_peach',
+]);
+export const screeningLevelEnum = pgEnum('screening_level', ['ringan', 'sedang', 'butuh_ruang']);
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').unique(),
+  passwordHash: text('password_hash'),
+  name: text('name').notNull().default('Dina'),
+  isGuest: boolean('is_guest').notNull().default(false),
+  aliasName: text('alias_name').notNull().default('Senja #402'),
+  onboardingDone: boolean('onboarding_done').notNull().default(false),
+  anonymousMode: boolean('anonymous_mode').notNull().default(false),
+  reduceMotionPref: boolean('reduce_motion_pref').notNull().default(false),
+  reminderEnabled: boolean('reminder_enabled').notNull().default(true),
+  shareSummaryToPsychologist: boolean('share_summary').notNull().default(true),
+  dailyJournalCount: integer('daily_journal_count').notNull().default(0),
+  dailyJournalDate: date('daily_journal_date'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const subscriptions = pgTable('subscriptions', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  plan: planEnum('plan').notNull().default('free'),
+  trialUsed: boolean('trial_used').notNull().default(false),
+  startedAt: date('started_at'),
+  endsAt: date('ends_at'),
+  paymentMethod: text('payment_method'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const psychologists = pgTable('psychologists', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  degree: text('degree').notNull(),
+  specialization: text('specialization').notNull(),
+  topics: text('topics').array().notNull().default([]),
+  feelingIds: text('feeling_ids').array().notNull().default([]),
+  rating: real('rating').notNull().default(0),
+  reviewCount: integer('review_count').notNull().default(0),
+  experienceYears: integer('experience_years').notNull().default(0),
+  sessionCount: integer('session_count').notNull().default(0),
+  price: integer('price').notNull(),
+  originalPrice: integer('original_price'),
+  campusCovered: boolean('campus_covered').notNull().default(false),
+  campusLabel: text('campus_label'),
+  online: boolean('online').notNull().default(false),
+  formats: text('formats').array().notNull().default(['chat', 'video']),
+  photo: text('photo').notNull(),
+  bio: text('bio').notNull(),
+  nextSlot: text('next_slot').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+export const bookings = pgTable(
+  'bookings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    psychologistId: text('psychologist_id')
+      .notNull()
+      .references(() => psychologists.id),
+    date: date('date').notNull(),
+    timeSlot: text('time_slot').notNull(),
+    period: periodEnum('period').notNull(),
+    mode: sessionModeEnum('mode').notNull(),
+    status: bookingStatusEnum('status').notNull().default('akan_datang'),
+    shareSummary: boolean('share_summary').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('bookings_user_idx').on(t.userId)],
+);
+
+export const moodCheckins = pgTable(
+  'mood_checkins',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    date: date('date').notNull(),
+    mood: moodEnum('mood').notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('mood_user_date_uq').on(t.userId, t.date)],
+);
+
+export const gardenElements = pgTable(
+  'garden_elements',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    date: date('date').notNull(),
+    mood: moodEnum('mood').notNull(),
+    kind: gardenKindEnum('kind').notNull(),
+    x: real('x').notNull(),
+    z: real('z').notNull(),
+    rotation: real('rotation').notNull(),
+    scale: real('scale').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('garden_user_idx').on(t.userId)],
+);
+
+export const journalMessages = pgTable(
+  'journal_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+    text: text('text').notNull(),
+    timestamp: text('timestamp').notNull(),
+    suggestPsychologist: boolean('suggest_psychologist').notNull().default(false),
+    urgentSupport: boolean('urgent_support').notNull().default(false),
+    chips: text('chips').array(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('journal_user_idx').on(t.userId, t.createdAt)],
+);
+
+export const screeningResults = pgTable(
+  'screening_results',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    answers: jsonb('answers').$type<number[]>().notNull(),
+    totalScore: integer('total_score').notNull(),
+    level: screeningLevelEnum('level').notNull(),
+    headline: text('headline').notNull(),
+    summary: text('summary').notNull(),
+    recommendation: text('recommendation').notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('screening_user_idx').on(t.userId, t.completedAt)],
+);
+
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    psychologistId: text('psychologist_id')
+      .notNull()
+      .references(() => psychologists.id),
+    unreadCount: integer('unread_count').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('conversation_user_psych_uq').on(t.userId, t.psychologistId)],
+);
+
+export const conversationMessages = pgTable(
+  'conversation_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    sender: text('sender', { enum: ['user', 'psychologist'] }).notNull(),
+    text: text('text').notNull(),
+    time: text('time').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('conv_msg_idx').on(t.conversationId, t.createdAt)],
+);

@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sehatjiwa-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sehatjiwa
+      POSTGRES_PASSWORD: sehatjiwa
+      POSTGRES_DB: sehatjiwa
+    ports:
+      - '5432:5432'
+    volumes:
+      - sehatjiwa-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sehatjiwa -d sehatjiwa']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sehatjiwa-pgdata:
