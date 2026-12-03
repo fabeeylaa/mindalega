@@ -49,13 +49,19 @@ export const api = {
     setToken(res.token);
     return res.user;
   },
-  async register(name: string, email: string, password: string) {
-    const res = await apiRequest<AuthResponse>('/auth/register', {
+  /** Daftar akun. Server TIDAK mengirim token: user harus klik link verifikasi di email dulu. */
+  register(name: string, email: string, password: string) {
+    return apiRequest<{ needsVerification: true; email: string }>('/auth/register', {
       body: { name, email, password },
       auth: false,
     });
-    setToken(res.token);
-    return res.user;
+  },
+  /** Minta server mengirim ulang link verifikasi ke email. */
+  resendVerification(email: string) {
+    return apiRequest<{ ok: true; message: string }>('/auth/resend-verification', {
+      body: { email },
+      auth: false,
+    });
   },
   async loginAsGuest() {
     const res = await apiRequest<AuthResponse>('/auth/guest', { method: 'POST', auth: false });

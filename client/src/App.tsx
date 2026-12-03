@@ -17,7 +17,7 @@ import {
   moodToGardenInfo,
 } from './utils/logic';
 import { api, bootstrapSession, DEMO_ACCOUNT, type ApiUser } from './api/sehatjiwa';
-import { AuthView } from './components/AuthView';
+import { AuthView, type AuthNotice } from './components/AuthView';
 import { PhoneShell } from './components/PhoneShell';
 import { OnboardingView } from './components/OnboardingView';
 import { HomeView } from './components/HomeView';
@@ -53,12 +53,27 @@ const SCREEN_TITLES: Record<ScreenId, string> = {
 
 const ROOT_TABS: ScreenId[] = ['beranda', 'jadwal', 'pesan', 'profil', 'taman-tenang'];
 
+/** Baca hasil klik link verifikasi dari URL (?verify=success|expired|invalid), lalu bersihkan URL-nya. */
+function readVerifyNotice(): AuthNotice | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get('verify');
+  if (!status) return null;
+  params.delete('verify');
+  const query = params.toString();
+  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : ''));
+  if (status === 'success') return { type: 'success', text: 'Email kamu berhasil diverifikasi. Silakan masuk ya!' };
+  if (status === 'expired') return { type: 'error', text: 'Link verifikasi sudah kedaluwarsa. Coba masuk, lalu kirim ulang link-nya.' };
+  return { type: 'error', text: 'Link verifikasi tidak valid atau sudah pernah dipakai.' };
+}
+
 /**
  * Pembungkus: cek dulu apakah user sudah login (punya token JWT).
  * - Belum login  -> tampilkan halaman Masuk/Daftar (AuthView).
  * - Sudah login  -> ambil data dari backend (Express + PostgreSQL), lalu buka aplikasi.
  */
 export default function App() {
+  const [verifyNotice] = useState<AuthNotice | null>(readVerifyNotice);
   const [boot, setBoot] = useState<{
     user: ApiUser;
     state: SehatJiwaState;
@@ -91,7 +106,7 @@ export default function App() {
   }, []);
 
   if (needsAuth) {
-    return <AuthView onAuthenticated={() => load()} />;
+    return <AuthView notice={verifyNotice} onAuthenticated={() => load()} />;
   }
 
   if (!boot) {

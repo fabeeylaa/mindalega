@@ -1,24 +1,36 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, MailCheck, User } from 'lucide-react';
 import { api, DEMO_ACCOUNT, type ApiUser } from '../api/sehatjiwa';
+import { ApiError } from '../api/client';
 
-type AuthMode = 'masuk' | 'daftar';
+type AuthMode = 'masuk' | 'daftar' | 'cek-email';
+
+export interface AuthNotice {
+  type: 'success' | 'error';
+  text: string;
+}
 
 interface AuthViewProps {
   /** Dipanggil setelah login/daftar berhasil (token JWT sudah disimpan). */
   onAuthenticated: (user: ApiUser) => void;
+  /** Pesan dari hasil klik link verifikasi (mis. "Email berhasil diverifikasi"). */
+  notice?: AuthNotice | null;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Halaman Masuk & Daftar.
- * Alurnya: isi form -> validasi singkat di browser -> kirim ke
- * POST /api/auth/login atau /api/auth/register -> server balas token JWT
- * -> token disimpan di localStorage -> aplikasi dibuka.
+ * Daftar : isi form -> POST /api/auth/register -> layar "Cek emailmu"
+ *          -> user klik link di email -> balik ke sini dan masuk.
+ * Masuk  : POST /api/auth/login -> server balas token JWT -> disimpan di
+ *          localStorage -> aplikasi dibuka. Kalau email belum diverifikasi,
+ *          server menolak (403) dan layar "Cek emailmu" ditampilkan lagi.
  */
-export function AuthView({ onAuthenticated }: AuthViewProps) {
+export function AuthView({ onAuthenticated, notice = null }: AuthViewProps) {
   const [mode, setMode] = useState<AuthMode>('masuk');
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [info, setInfo] = useState<AuthNotice | null>(notice);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,6 +44,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
+    setInfo(null);
     setPassword('');
     setConfirmPassword('');
   };
@@ -55,16 +68,42 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
       return;
     }
     setError(null);
+    setInfo(null);
     setLoading(true);
     try {
-      const user = isRegister
-        ? await api.register(name.trim(), email.trim(), password)
-        : await api.login(email.trim(), password);
-      onAuthenticated(user);
+      if (isRegister) {
+        // Daftar berhasil -> belum boleh masuk, tampilkan layar "Cek emailmu".
+        const res = await api.register(name.trim(), email.trim(), password);
+        setPendingEmail(res.email);
+        setMode('cek-email');
+        setLoading(false);
+      } else {
+        onAuthenticated(await api.login(email.trim(), password));
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
+      // Server bilang email belum diverifikasi -> arahkan ke layar "Cek emailmu".
+      if (err instanceof ApiError && (err.data as { code?: string } | null)?.code === 'EMAIL_NOT_VERIFIED') {
+        setPendingEmail(email.trim().toLowerCase());
+        setMode('cek-email');
+        setInfo({ type: 'error', text: err.message });
+      } else {
+        setError(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
+      }
       setLoading(false);
     }
+  };
+
+  const handleResend = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.resendVerification(pendingEmail);
+      setInfo({ type: 'success', text: res.message });
+    } catch (err) {
+      setInfo({ type: 'error', text: err instanceof Error ? err.message : 'Gagal mengirim ulang.' });
+    }
+    setLoading(false);
   };
 
   const handleGuest = async () => {
@@ -111,11 +150,63 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           </div>
           <h1 className="mt-3 text-[22px] font-bold">SehatJiwa</h1>
           <p className="mt-1 text-[14px] text-white/85">
-            {isRegister ? 'Bikin akun dulu, biar ceritamu tersimpan aman.' : 'Hai, senang kamu balik lagi.'}
+            {mode === 'cek-email'
+              ? 'Satu langkah lagi sebelum mulai.'
+              : isRegister
+                ? 'Bikin akun dulu, biar ceritamu tersimpan aman.'
+                : 'Hai, senang kamu balik lagi.'}
           </p>
         </div>
 
         <div className="px-6 -mt-6 pb-8 flex-1 flex flex-col">
+          {mode === 'cek-email' ? (
+            <div
+              className="rounded-[16px] bg-white border border-[#E4ECE9] p-5 shadow-[0_2px_8px_rgba(31,42,39,0.06)] text-center"
+              data-testid="auth-check-email"
+            >
+              <div className="mx-auto w-14 h-14 rounded-full bg-[#E3F0EC] text-[#2E7D6E] flex items-center justify-center">
+                <MailCheck size={28} />
+              </div>
+              <h2 className="mt-3 text-[18px] font-bold text-[#1F2A27]">Cek emailmu dulu ya</h2>
+              <p className="mt-2 text-[14px] text-[#6F7F7A] leading-relaxed">
+                Kami sudah kirim link verifikasi ke <span className="font-semibold text-[#1F2A27] break-all">{pendingEmail}</span>.
+                Klik link-nya (berlaku 24 jam), lalu balik ke sini untuk masuk.
+              </p>
+              <p className="mt-2 text-[12px] text-[#6F7F7A]">Nggak ketemu? Coba cek folder Spam/Promosi.</p>
+
+              {info && (
+                <p
+                  role="status"
+                  className={`mt-4 rounded-[10px] px-3.5 py-2.5 text-[13px] font-medium text-left ${
+                    info.type === 'success' ? 'bg-[#E3F0EC] text-[#256A5D]' : 'bg-[#FDECE4] text-[#9A4A2A]'
+                  }`}
+                >
+                  {info.text}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={loading}
+                className="mt-4 w-full min-h-[46px] rounded-[12px] border border-[#2E7D6E] text-[#2E7D6E] hover:bg-[#EEF4F2] disabled:opacity-60 text-[14px] font-semibold cursor-pointer"
+                data-testid="auth-resend"
+              >
+                {loading ? 'Mengirim...' : 'Kirim ulang link verifikasi'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  switchMode('masuk');
+                  setEmail(pendingEmail);
+                }}
+                className="mt-2 w-full min-h-[46px] rounded-[12px] bg-[#2E7D6E] hover:bg-[#256A5D] text-white text-[14px] font-semibold cursor-pointer"
+              >
+                Sudah verifikasi? Masuk
+              </button>
+            </div>
+          ) : (
+          <>
           {/* Tab Masuk / Daftar */}
           <div
             className="grid grid-cols-2 rounded-[14px] bg-white border border-[#E4ECE9] p-1 shadow-[0_2px_8px_rgba(31,42,39,0.06)]"
@@ -136,6 +227,18 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               </button>
             ))}
           </div>
+
+          {info && (
+            <p
+              role="status"
+              className={`mt-4 rounded-[10px] px-3.5 py-2.5 text-[13px] font-medium ${
+                info.type === 'success' ? 'bg-[#E3F0EC] text-[#256A5D]' : 'bg-[#FDECE4] text-[#9A4A2A]'
+              }`}
+              data-testid="auth-notice"
+            >
+              {info.text}
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-3" noValidate>
             {isRegister && (
@@ -243,7 +346,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               className="w-full min-h-[48px] rounded-[12px] bg-[#2E7D6E] hover:bg-[#256A5D] disabled:opacity-60 text-white text-[15px] font-semibold transition-colors cursor-pointer"
               data-testid="auth-submit"
             >
-              {loading ? 'Sebentar ya...' : isRegister ? 'Daftar & Mulai' : 'Masuk'}
+              {loading ? 'Sebentar ya...' : isRegister ? 'Daftar' : 'Masuk'}
             </button>
           </form>
 
@@ -257,6 +360,8 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               {isRegister ? 'Masuk di sini' : 'Daftar gratis'}
             </button>
           </p>
+          </>
+          )}
 
           <div className="mt-auto pt-6 flex items-center justify-center gap-3 text-[12px] text-[#6F7F7A]">
             <button type="button" onClick={handleGuest} className="hover:text-[#1F2A27] underline-offset-2 hover:underline cursor-pointer">
