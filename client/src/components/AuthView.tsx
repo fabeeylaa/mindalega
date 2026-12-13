@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, MailCheck, User } from 'lucide-react';
+import { BrandMark } from './BrandLogo';
 import { api, DEMO_ACCOUNT, DEMO_PSYCHOLOGIST_ACCOUNT, type ApiUser } from '../api/mindalega';
 import { ApiError } from '../api/client';
 
@@ -136,35 +137,40 @@ export function AuthView({ onAuthenticated, notice = null }: AuthViewProps) {
     'flex-1 min-w-0 bg-transparent outline-none text-[15px] text-[#16213A] placeholder:text-[#9AABA6]';
 
   return (
-    <div className="min-h-screen w-full bg-[#EEF4FC] flex flex-col items-center justify-start md:justify-center md:py-5">
+    <div className="min-h-screen w-full bg-[#EEF4FC] flex flex-col items-center justify-start md:justify-center md:py-5 lg:px-8 lg:py-10">
       <div
-        className="w-full max-w-[390px] min-h-[100dvh] md:min-h-0 md:h-[844px] bg-white md:rounded-[32px] md:border md:border-[#DCE6F4] md:shadow-[0_18px_48px_rgba(22,33,58,0.08)] flex flex-col relative overflow-y-auto"
+        className="w-full max-w-[390px] min-h-[100dvh] md:min-h-0 md:h-[844px] bg-white md:rounded-[32px] md:border md:border-[#DCE6F4] md:shadow-[0_18px_48px_rgba(22,33,58,0.08)] flex flex-col relative overflow-y-auto lg:max-w-[1040px] lg:h-auto lg:min-h-[620px] lg:flex-row lg:overflow-hidden"
         data-testid="auth-screen"
       >
         {/* Header teal melengkung, senada dengan header Profil */}
-        <div className="bg-[#2F6BE0] text-white px-6 pt-10 pb-12 rounded-b-[36px] text-center">
-          <div className="mx-auto w-16 h-16 rounded-full bg-white/15 flex items-center justify-center">
-            <svg viewBox="0 0 48 48" className="w-10 h-10" fill="none" aria-hidden="true">
-              <path
-                d="M10 26C10 17 17 11 25 11C33 11 39 17 39 25C39 31 34 35 28 35H17L11 39L12.5 33.5C10.8 31.3 10 28.8 10 26Z"
-                fill="#FFFFFF"
-              />
-              <circle cx="19" cy="24" r="2.2" fill="#2F6BE0" />
-              <circle cx="25" cy="24" r="2.2" fill="#7FD1B9" />
-              <circle cx="31" cy="24" r="2.2" fill="#2F6BE0" />
-            </svg>
+        <div className="bg-[#2F6BE0] text-white px-6 pt-10 pb-12 rounded-b-[36px] text-center lg:w-[44%] lg:shrink-0 lg:rounded-none lg:flex lg:flex-col lg:justify-center lg:items-start lg:text-left lg:px-12 lg:py-12 lg:bg-[linear-gradient(160deg,#3C7AEB_0%,#2F6BE0_55%,#2457BD_100%)]">
+          <div className="flex justify-center lg:justify-start">
+            <BrandMark size={60} variant="putih" className="drop-shadow-[0_6px_16px_rgba(10,30,80,0.25)]" />
           </div>
-          <h1 className="mt-3 text-[22px] font-bold">MindaLega</h1>
-          <p className="mt-1 text-[14px] text-white/85">
+          <h1 className="mt-3 text-[22px] lg:mt-5 lg:text-[32px] font-bold lg:font-extrabold tracking-[-0.01em]">MindaLega</h1>
+          <p className="mt-1 text-[14px] lg:text-[16px] text-white/85">
             {mode === 'cek-email'
               ? 'Satu langkah lagi sebelum mulai.'
               : isRegister
                 ? 'Bikin akun dulu, biar ceritamu tersimpan aman.'
                 : 'Hai, senang kamu balik lagi.'}
           </p>
+          <ul className="hidden lg:block mt-8 space-y-3 text-[14px] text-white/90">
+            {[
+              'Konsultasi dengan psikolog lewat chat atau video',
+              'Jurnal mood yang menemani ceritamu setiap hari',
+              'Taman Tenang untuk merawat napas dan pikiran',
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2.5">
+                <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-white/80 shrink-0" aria-hidden="true" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div className="px-6 -mt-6 pb-8 flex-1 flex flex-col">
+        <div className="px-6 -mt-6 pb-8 flex-1 flex flex-col lg:mt-0 lg:px-12 lg:py-10 lg:justify-center lg:overflow-y-auto">
+          <div className="lg:w-full lg:max-w-[400px] lg:mx-auto flex-1 lg:flex-none flex flex-col">
           {mode === 'cek-email' ? (
             <div
               className="rounded-[16px] bg-white border border-[#E3EAF5] p-5 shadow-[0_2px_8px_rgba(22,33,58,0.06)] text-center"
@@ -381,6 +387,7 @@ export function AuthView({ onAuthenticated, notice = null }: AuthViewProps) {
             <button type="button" onClick={fillPsychologistDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
               Masuk sebagai psikolog
             </button>
+          </div>
           </div>
         </div>
       </div>

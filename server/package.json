@@ -12,7 +12,8 @@
     "db:migrate": "tsx --env-file-if-exists=../.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=../.env src/db/seed.ts",
     "db:setup": "npm run db:migrate && npm run db:seed",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "gemini:check": "tsx --env-file-if-exists=../.env src/scripts/geminiCheck.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

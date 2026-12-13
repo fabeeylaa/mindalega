@@ -16,7 +16,7 @@
     "start": "npm --prefix server start",
     "preview": "vite preview client",
     "lint": "tsc --noEmit -p client && npm --prefix server run typecheck",
-    "test": "tsx --test client/src/utils/logic.test.ts server/src/lib/recap.test.ts",
+    "test": "tsx --test client/src/utils/logic.test.ts server/src/lib/recap.test.ts server/src/lib/risk.test.ts",
     "clean": "rm -rf client/dist server/dist"
   },
   "dependencies": {

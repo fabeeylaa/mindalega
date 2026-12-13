@@ -26,7 +26,7 @@ export function InboxView({
 
   if (activeConv && activePsych) {
     return (
-      <div className="flex flex-col h-full min-h-[620px] bg-[#EEF4FC]" data-testid="inbox-thread-view">
+      <div className="flex flex-col h-full min-h-[620px] bg-[#EEF4FC] lg:mx-5 lg:rounded-[20px] lg:border lg:border-[#E3EAF5] lg:overflow-hidden" data-testid="inbox-thread-view">
         <div className="px-4 py-3 bg-white border-b border-[#E3EAF5] flex items-center gap-3">
           <button
             type="button"
@@ -54,7 +54,7 @@ export function InboxView({
             return (
               <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
                 <div
-                  className={`max-w-[82%] rounded-[16px] px-3.5 py-2.5 text-[14px] leading-relaxed ${
+                  className={`max-w-[82%] lg:max-w-[68%] rounded-[16px] px-3.5 py-2.5 text-[14px] leading-relaxed ${
                     isUser
                       ? 'bg-[#2F6BE0] text-white rounded-br-[4px]'
                       : 'bg-white border border-[#E3EAF5] text-[#16213A] rounded-bl-[4px]'

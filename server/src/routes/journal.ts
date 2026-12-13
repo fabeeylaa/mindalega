@@ -10,6 +10,8 @@ import { FREE_JOURNAL_DAILY_LIMIT, getSubscription, hasPlusAccess } from '../lib
 import { toJournal } from '../lib/serializers.js';
 import { GeminiUnavailableError, generateJournalReply } from '../services/gemini.js';
 import { moodSchema } from './moods.js';
+import { detectJournalRisk, makeExcerpt } from '../lib/risk.js';
+import { recordRiskSignal } from '../lib/riskSignals.js';
 
 export const journalRouter = Router();
 
@@ -84,12 +86,27 @@ journalRouter.post(
       .values({ userId, role: 'user', text: body.message, timestamp })
       .returning();
 
+    // Sinyal risiko dari kata kunci dicek dulu (tanpa menunggu AI), jadi tetap
+    // jalan walaupun Gemini sedang tidak bisa dihubungi.
+    const keywordRisk = detectJournalRisk(body.message);
+    const flagRisk = (detection: NonNullable<ReturnType<typeof detectJournalRisk>>) =>
+      recordRiskSignal({
+        userId,
+        detection,
+        excerpt: makeExcerpt(body.message),
+        journalMessageId: userMessage.id,
+      });
+
     try {
       const ai = await generateJournalReply({
         message: body.message,
         currentMood: body.currentMood,
         history: history.map((h) => ({ role: h.role, text: h.text })),
       });
+      const risk = keywordRisk ?? detectJournalRisk(body.message, ai.urgentSupport);
+      // Kalau ada tanda krisis, tombol "Buka bantuan darurat" selalu ditampilkan ke pasien.
+      const urgentSupport = ai.urgentSupport || Boolean(risk);
+      if (risk) await flagRisk(risk);
       const [assistantMessage] = await db
         .insert(journalMessages)
         .values({
@@ -98,7 +115,7 @@ journalRouter.post(
           text: ai.reply,
           timestamp,
           suggestPsychologist: ai.suggestPsychologist,
-          urgentSupport: ai.urgentSupport,
+          urgentSupport,
           chips: ai.followUpChips.length > 0 ? ai.followUpChips : DEFAULT_CHIPS,
         })
         .returning();
@@ -106,15 +123,18 @@ journalRouter.post(
         // Field lama (kompatibel dengan versi AI Studio)
         reply: ai.reply,
         suggestPsychologist: ai.suggestPsychologist,
-        urgentSupport: ai.urgentSupport,
+        urgentSupport,
         followUpChips: ai.followUpChips,
+        riskDetected: Boolean(risk),
         // Field baru: pesan yang sudah tersimpan di database
         userMessage: toJournal(userMessage),
         assistantMessage: toJournal(assistantMessage),
       });
     } catch (error) {
+      if (keywordRisk) await flagRisk(keywordRisk);
+      const riskDetected = Boolean(keywordRisk);
       if (error instanceof GeminiUnavailableError) {
-        res.status(503).json({ error: error.message, userMessage: toJournal(userMessage) });
+        res.status(503).json({ error: error.message, userMessage: toJournal(userMessage), riskDetected });
         return;
       }
       const message = error instanceof Error ? error.message : 'Gagal menghubungi layanan jurnal.';
@@ -123,6 +143,7 @@ journalRouter.post(
         error:
           'Maaf, asisten jurnal lagi kesulitan merespons. Catatanmu sudah tersimpan, dan kamu tetap bisa ngobrol langsung dengan psikolog.',
         userMessage: toJournal(userMessage),
+        riskDetected,
       });
     }
   }),

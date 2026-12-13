@@ -58,9 +58,13 @@ export function ProfileView({
       .join('') || 'SJ';
 
   return (
-    <div className="pb-10" data-testid="profile-view">
+    <div
+      className="pb-10 lg:px-5 lg:grid lg:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] lg:gap-6 lg:items-start"
+      data-testid="profile-view"
+    >
+      <div className="lg:sticky lg:top-2">
       {/* Curved Teal Header */}
-      <div className="relative bg-[#2F6BE0] text-white pt-6 pb-16 px-5 rounded-b-[36px]">
+      <div className="relative bg-[#2F6BE0] text-white pt-6 pb-16 px-5 rounded-b-[36px] lg:rounded-[24px] lg:pt-8">
         <div className="flex flex-col items-center text-center">
           <div className="w-[84px] h-[84px] rounded-full bg-[#E6EEFD] border-4 border-white text-[#2F6BE0] flex items-center justify-center text-[28px] font-bold shadow-sm">
             {initials}
@@ -73,7 +77,7 @@ export function ProfileView({
       </div>
 
       {/* Overlapping Summary Stats Card */}
-      <div className="px-5 -mt-8 relative z-10 space-y-4">
+      <div className="px-5 -mt-8 relative z-10">
         <div className="rounded-[16px] bg-white border border-[#E3EAF5] p-4 shadow-[0_2px_8px_rgba(22,33,58,0.06)] grid grid-cols-3 text-center tabular-nums">
           <div>
             <p className="text-[18px] font-bold text-[#16213A]">{checkInDays}</p>
@@ -88,6 +92,10 @@ export function ProfileView({
             <p className="text-[11px] text-[#5F6C85]">Sesi selesai</p>
           </div>
         </div>
+      </div>
+      </div>
+
+      <div className="px-5 mt-4 space-y-4 lg:px-0 lg:mt-0">
 
         {/* Unified Membership & Campus Card */}
         <div className="rounded-[16px] bg-white divide-y divide-[#DCE6F4] overflow-hidden">

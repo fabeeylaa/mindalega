@@ -34,7 +34,7 @@ async function issueVerification(user: typeof users.$inferSelect) {
       verifyEmailSentAt: now,
     })
     .where(eq(users.id, user.id));
-  const link = `${env.apiUrl}/api/auth/verify?token=${token}`;
+  const link = `${env.appUrl}/api/auth/verify?token=${token}`;
   await sendVerificationEmail(user.email!, user.name, link);
 }
 

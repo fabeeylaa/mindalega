@@ -228,7 +228,7 @@ export interface ConsultationRecap {
 
 export interface AppNotification {
   id: string;
-  type: 'hasil_konsultasi' | 'rekap_mingguan' | 'rekap_bulanan';
+  type: 'hasil_konsultasi' | 'rekap_mingguan' | 'rekap_bulanan' | 'sinyal_risiko';
   title: string;
   body: string;
   resultId: string | null;
@@ -246,6 +246,21 @@ export interface PsychologistSession {
   patient: { displayName: string; anonymous: boolean };
   sharedMoods: Array<{ date: string; mood: MoodType }> | null;
   result: ConsultationResult | null;
+  /** true kalau pasien ini punya sinyal risiko yang belum ditangani. */
+  riskOpen?: boolean;
+}
+
+/** Sinyal risiko pasien untuk psikolog (lihat server/src/lib/risk.ts). */
+export interface RiskSignal {
+  id: string;
+  patient: { displayName: string; anonymous: boolean };
+  source: 'jurnal' | 'skrining';
+  level: 'tinggi' | 'krisis';
+  reason: string;
+  excerpt: string | null;
+  status: 'baru' | 'ditangani';
+  createdAt: string;
+  handledAt: string | null;
 }
 
 export interface ConsultationResultInput {

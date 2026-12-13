@@ -6,6 +6,8 @@ import { screeningResults } from '../db/schema.js';
 import { uid } from '../lib/auth.js';
 import { asyncHandler } from '../lib/http.js';
 import { toScreening } from '../lib/serializers.js';
+import { detectScreeningRisk } from '../lib/risk.js';
+import { recordRiskSignal } from '../lib/riskSignals.js';
 
 export const screeningRouter = Router();
 
@@ -66,6 +68,17 @@ screeningRouter.post(
       .insert(screeningResults)
       .values({ userId: uid(req), answers, totalScore, ...summarizeScreening(totalScore) })
       .returning();
-    res.status(201).json(toScreening(row));
+
+    // Skor tinggi -> sinyal risiko ke psikolog pasien (kalau pasien mengizinkan berbagi).
+    const risk = detectScreeningRisk(answers, totalScore);
+    if (risk) {
+      await recordRiskSignal({
+        userId: uid(req),
+        detection: risk,
+        excerpt: `Skor ${totalScore}/21 · ${row.headline}`,
+        screeningId: row.id,
+      });
+    }
+    res.status(201).json({ ...toScreening(row), riskDetected: Boolean(risk) });
   }),
 );

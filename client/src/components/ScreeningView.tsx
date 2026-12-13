@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Info } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Info, PhoneCall } from 'lucide-react';
 import { SCREENING_OPTIONS, SCREENING_QUESTIONS } from '../data/seedData';
 import type { ScreeningResult, ScreenId } from '../types/mindalega';
 import { summarizeScreening } from '../utils/logic';
@@ -57,6 +57,26 @@ export function ScreeningView({
             {result.recommendation}
           </p>
         </div>
+
+        {result.level === 'butuh_ruang' && (
+          <div className="rounded-[16px] bg-[#FCEBEB] border border-[#F3C9C9] p-4 space-y-3" data-testid="screening-crisis-card">
+            <div>
+              <p className="text-[14px] font-bold text-[#16213A]">Kalau rasanya terlalu berat sekarang</p>
+              <p className="text-[13px] text-[#5F6C85] mt-1 leading-relaxed">
+                Jangan tunggu sampai jadwal konsultasi. Kalau kamu merasa tidak aman, buka Bantuan Darurat untuk latihan
+                napas dan nomor layanan 24 jam.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('darurat')}
+              className="w-full min-h-[46px] rounded-[12px] bg-[#D64545] hover:bg-[#BE3939] text-white text-[14px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <PhoneCall size={17} />
+              Buka Bantuan Darurat
+            </button>
+          </div>
+        )}
 
         <div className="rounded-[14px] bg-white border border-[#E3EAF5] p-3.5 flex items-start gap-2.5">
           <Info size={18} className="text-[#2F6BE0] shrink-0 mt-0.5" />

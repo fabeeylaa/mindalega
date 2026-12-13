@@ -82,10 +82,13 @@ export function ScheduleView({
   };
 
   return (
-    <div className="px-5 pt-4 pb-6 space-y-5 relative" data-testid="schedule-view">
+    <div
+      className="px-5 pt-4 pb-6 space-y-5 relative lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-x-6 lg:gap-y-5 lg:items-start"
+      data-testid="schedule-view"
+    >
       {/* Status Tabs */}
       <div
-        className="grid grid-cols-3 gap-1 p-1 rounded-[12px] bg-white border border-[#E3EAF5]"
+        className="grid grid-cols-3 gap-1 p-1 rounded-[12px] bg-white border border-[#E3EAF5] lg:col-start-1 lg:row-start-1"
         role="tablist"
         aria-label="Status jadwal"
       >
@@ -115,7 +118,7 @@ export function ScheduleView({
       </div>
 
       {/* Ringkasan untuk psikolog */}
-      <section className="rounded-[16px] bg-white border border-[#DCE6F4] p-4 space-y-3">
+      <section className="rounded-[16px] bg-white border border-[#DCE6F4] p-4 space-y-3 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-2">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-[#E6EEFD] text-[#2F6BE0] flex items-center justify-center shrink-0">
@@ -157,7 +160,7 @@ export function ScheduleView({
 
       {/* Bookings List */}
       {grouped.length === 0 ? (
-        <div className="rounded-[16px] bg-white border border-[#E3EAF5] p-6 text-center space-y-3">
+        <div className="rounded-[16px] bg-white border border-[#E3EAF5] p-6 lg:py-12 text-center space-y-3 lg:col-start-1 lg:row-start-2">
           <CalendarClock size={28} className="mx-auto text-[#5F6C85]" strokeWidth={1.6} />
           <div>
             <p className="text-[15px] font-semibold text-[#16213A]">Belum ada jadwal di sini</p>
@@ -174,10 +177,11 @@ export function ScheduleView({
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 lg:col-start-1 lg:row-start-2">
           {grouped.map((group) => (
             <section key={group.date} className="space-y-2.5">
               <h3 className="text-[14px] font-bold text-[#16213A]">{group.label}</h3>
+              <div className="space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-2 xl:gap-3 xl:items-start">
               {group.items.map((bk) => {
                 const psych = psychologists.find((p) => p.id === bk.psychologistId);
                 if (!psych) return null;
@@ -254,6 +258,7 @@ export function ScheduleView({
                   </div>
                 );
               })}
+              </div>
             </section>
           ))}
         </div>

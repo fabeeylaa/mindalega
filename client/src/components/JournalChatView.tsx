@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, BookHeart, CalendarDays, Send, X } from 'lucide-react';
+import { ArrowRight, BookHeart, CalendarDays, PhoneCall, Send, X } from 'lucide-react';
 import type { JournalMessage, MoodCheckIn, MoodType, ScreenId } from '../types/mindalega';
 import { formatIsoDateOffset } from '../data/seedData';
 import { FREE_JOURNAL_DAILY_LIMIT, formatIndonesianDateLabel } from '../utils/logic';
@@ -41,6 +41,8 @@ export function JournalChatView({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showWeeklyPattern, setShowWeeklyPattern] = useState(false);
+  /** Muncul kalau server menemukan tanda krisis di catatan terakhir. */
+  const [showCrisisCard, setShowCrisisCard] = useState(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -94,7 +96,11 @@ export function JournalChatView({
       };
 
       onAddMessages([replyMessage]);
+      if (data.riskDetected) setShowCrisisCard(true);
     } catch (err) {
+      if (err instanceof ApiError && (err.data as { riskDetected?: boolean } | undefined)?.riskDetected) {
+        setShowCrisisCard(true);
+      }
       setErrorMsg(
         err instanceof ApiError
           ? err.message
@@ -117,9 +123,12 @@ export function JournalChatView({
   });
 
   return (
-    <div className="flex flex-col h-full min-h-[620px] bg-[#EEF4FC] relative" data-testid="journal-chat-view">
+    <div
+      className="flex flex-col h-full min-h-[620px] bg-[#EEF4FC] relative lg:mx-5 lg:rounded-[20px] lg:border lg:border-[#E3EAF5] lg:overflow-hidden lg:shadow-[0_6px_20px_rgba(40,72,140,0.06)]"
+      data-testid="journal-chat-view"
+    >
       {/* Top Action Strip */}
-      <div className="px-5 py-2.5 bg-white border-b border-[#E3EAF5] flex items-center justify-between gap-2">
+      <div className="px-5 lg:px-6 py-2.5 bg-white border-b border-[#E3EAF5] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[12px] font-medium text-[#16213A] truncate" data-testid="journal-quota-label">
             {plusActive
@@ -138,13 +147,13 @@ export function JournalChatView({
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+      <div className="flex-1 overflow-y-auto px-5 lg:px-8 py-4 lg:py-6 space-y-3">
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
           return (
             <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
               <div
-                className={`max-w-[85%] rounded-[16px] px-4 py-3 text-[14px] leading-relaxed ${
+                className={`max-w-[85%] lg:max-w-[68%] rounded-[16px] px-4 py-3 text-[14px] leading-relaxed ${
                   isUser
                     ? 'bg-[#2F6BE0] text-white rounded-br-[4px]'
                     : 'bg-white border border-[#E3EAF5] text-[#16213A] rounded-bl-[4px]'
@@ -189,6 +198,40 @@ export function JournalChatView({
           </div>
         )}
 
+        {showCrisisCard && (
+          <div
+            role="alert"
+            className="rounded-[16px] bg-[#FCEBEB] border border-[#F3C9C9] p-4 space-y-3"
+            data-testid="journal-crisis-card"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[14px] font-bold text-[#16213A]">Kamu nggak harus menghadapi ini sendirian</p>
+                <p className="text-[13px] text-[#5F6C85] mt-1 leading-relaxed">
+                  Kalau kamu merasa tidak aman atau ingin menyakiti diri, hubungi bantuan sekarang. Layanan 119 ext 8
+                  (SEJIWA) dan 112 bisa dihubungi 24 jam.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCrisisCard(false)}
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[#5F6C85] hover:bg-white/60 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('darurat')}
+              className="w-full min-h-[46px] rounded-[12px] bg-[#D64545] hover:bg-[#BE3939] text-white text-[14px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <PhoneCall size={17} />
+              Buka Bantuan Darurat
+            </button>
+          </div>
+        )}
+
         {errorMsg && (
           <div
             role="alert"
@@ -229,7 +272,7 @@ export function JournalChatView({
           </button>
         </div>
       ) : (
-        <div className="bg-white border-t border-[#E3EAF5] px-4 pt-2.5 pb-4 space-y-2.5">
+        <div className="bg-white border-t border-[#E3EAF5] px-4 lg:px-6 pt-2.5 pb-4 space-y-2.5">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {lastAssistantChips.map((chip) => (
               <button

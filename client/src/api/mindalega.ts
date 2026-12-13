@@ -4,6 +4,7 @@ import type {
   ConsultationResult,
   ConsultationResultInput,
   PsychologistSession,
+  RiskSignal,
   Booking,
   GardenElement,
   InboxConversation,
@@ -113,6 +114,8 @@ export const api = {
       suggestPsychologist: boolean;
       urgentSupport: boolean;
       followUpChips: string[];
+      /** true kalau server menemukan tanda krisis di catatan ini. */
+      riskDetected?: boolean;
       userMessage: JournalMessage;
       assistantMessage: JournalMessage;
     }>('/journal/chat', { body }),
@@ -156,6 +159,12 @@ export const api = {
     }),
   psychologistSaveResult: (bookingId: string, input: ConsultationResultInput) =>
     apiRequest<ConsultationResult>(`/psikolog/sessions/${bookingId}/result`, { method: 'PUT', body: input }),
+  psychologistRiskSignals: () => apiRequest<RiskSignal[]>('/psikolog/risk-signals'),
+  psychologistSetRiskStatus: (id: string, status: RiskSignal['status']) =>
+    apiRequest<{ id: string; status: RiskSignal['status']; handledAt: string | null }>(`/psikolog/risk-signals/${id}`, {
+      method: 'PATCH',
+      body: { status },
+    }),
 };
 
 /** Akun psikolog demo dari `npm run db:seed` (raka bisa diganti nadia, sinta, bagas, tania, dimas). */
@@ -173,8 +182,15 @@ export interface RealtimeResultEvent {
  * tidak ditaruh di URL. Kalau koneksi putus, otomatis menyambung lagi.
  * Mengembalikan fungsi untuk berhenti berlangganan.
  */
+export interface RealtimeRiskEvent {
+  signal: RiskSignal;
+  notification: AppNotification;
+}
+
 export function subscribeRealtime(handlers: {
-  onResult: (event: RealtimeResultEvent) => void;
+  onResult?: (event: RealtimeResultEvent) => void;
+  /** Khusus akun psikolog: sinyal risiko baru dari pasiennya. */
+  onRiskSignal?: (event: RealtimeRiskEvent) => void;
   onReconnect?: () => void;
 }): () => void {
   let stopped = false;
@@ -211,9 +227,16 @@ export function subscribeRealtime(handlers: {
             if (line.startsWith('event:')) event = line.slice(6).trim();
             else if (line.startsWith('data:')) data += line.slice(5).trim();
           }
-          if (event === 'hasil_konsultasi' && data) {
+          if (event === 'hasil_konsultasi' && data && handlers.onResult) {
             try {
               handlers.onResult(JSON.parse(data) as RealtimeResultEvent);
+            } catch {
+              // abaikan data rusak
+            }
+          }
+          if (event === 'sinyal_risiko' && data && handlers.onRiskSignal) {
+            try {
+              handlers.onRiskSignal(JSON.parse(data) as RealtimeRiskEvent);
             } catch {
               // abaikan data rusak
             }

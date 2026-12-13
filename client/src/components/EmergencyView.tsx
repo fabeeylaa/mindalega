@@ -24,7 +24,7 @@ export function EmergencyView({ onBack }: EmergencyViewProps) {
     <div className="px-5 pt-4 pb-8 space-y-5" data-testid="emergency-view">
       {/* Reassuring Header */}
       <div className="rounded-[16px] bg-white border border-[#E3EAF5] p-4 space-y-1.5">
-        <h2 className="text-[20px] font-bold text-[#16213A] leading-snug">
+        <h2 className="text-[20px] lg:text-[24px] font-bold text-[#16213A] leading-snug">
           Kamu nggak sendirian. Kita bantu sekarang.
         </h2>
         <p className="text-[14px] text-[#5F6C85] leading-relaxed">
@@ -56,6 +56,8 @@ export function EmergencyView({ onBack }: EmergencyViewProps) {
         ))}
       </div>
 
+      <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+      <div className="space-y-5">
       {/* Langkah 1: Tarik napas dulu */}
       <section className="rounded-[16px] bg-white border border-[#E3EAF5] p-4 space-y-4 shadow-[0_1px_3px_rgba(22,33,58,0.04)]">
         <div className="flex items-center justify-between">
@@ -112,9 +114,10 @@ export function EmergencyView({ onBack }: EmergencyViewProps) {
           <span>Hubungi bantuan darurat</span>
         </button>
       </section>
+      </div>
 
       {/* Langkah 3: Daftar rumah sakit terdekat */}
-      <section className="space-y-3">
+      <section className="space-y-3 lg:rounded-[16px] lg:bg-white lg:border lg:border-[#E3EAF5] lg:p-4">
         <div>
           <p className="text-[12px] font-semibold text-[#5F6C85]">Langkah 3</p>
           <h3 className="text-[17px] font-bold text-[#16213A]">Rumah sakit terdekat</h3>
@@ -149,11 +152,12 @@ export function EmergencyView({ onBack }: EmergencyViewProps) {
           ))}
         </div>
       </section>
+      </div>
 
       <button
         type="button"
         onClick={onBack}
-        className="w-full min-h-[44px] rounded-[12px] border border-[#E3EAF5] text-[#16213A] text-[14px] font-semibold cursor-pointer"
+        className="w-full lg:w-auto lg:px-8 lg:mx-auto lg:flex lg:items-center min-h-[44px] rounded-[12px] border border-[#E3EAF5] text-[#16213A] text-[14px] font-semibold cursor-pointer"
       >
         Saya sudah merasa lebih tenang
       </button>

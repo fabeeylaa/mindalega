@@ -28,6 +28,9 @@ export const gardenKindEnum = pgEnum('garden_kind', [
 export const screeningLevelEnum = pgEnum('screening_level', ['ringan', 'sedang', 'butuh_ruang']);
 export const userRoleEnum = pgEnum('user_role', ['pasien', 'psikolog']);
 export const followUpEnum = pgEnum('follow_up_plan', ['tidak_perlu', '1_minggu', '2_minggu', '1_bulan']);
+export const riskLevelEnum = pgEnum('risk_level', ['tinggi', 'krisis']);
+export const riskSourceEnum = pgEnum('risk_source', ['jurnal', 'skrining']);
+export const riskStatusEnum = pgEnum('risk_status', ['baru', 'ditangani']);
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -252,6 +255,38 @@ export const consultationResults = pgTable(
   ],
 );
 
+/**
+ * Sinyal risiko: dibuat otomatis kalau jurnal atau skrining pasien menunjukkan tanda krisis.
+ * Satu baris per psikolog yang menangani pasien itu, dan HANYA dibuat kalau pasien
+ * mengizinkan "Bagikan ringkasan ke psikolog". Lihat lib/riskSignals.ts.
+ */
+export const riskSignals = pgTable(
+  'risk_signals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    psychologistId: text('psychologist_id')
+      .notNull()
+      .references(() => psychologists.id),
+    source: riskSourceEnum('source').notNull(),
+    level: riskLevelEnum('level').notNull(),
+    reason: text('reason').notNull(),
+    /** Potongan jurnal (maks. 220 karakter) atau ringkasan skor skrining. */
+    excerpt: text('excerpt'),
+    journalMessageId: uuid('journal_message_id').references(() => journalMessages.id, { onDelete: 'set null' }),
+    screeningId: uuid('screening_id').references(() => screeningResults.id, { onDelete: 'set null' }),
+    status: riskStatusEnum('status').notNull().default('baru'),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('risk_psych_idx').on(t.psychologistId, t.status, t.createdAt),
+    index('risk_user_idx').on(t.userId, t.createdAt),
+  ],
+);
+
 /** Notifikasi di dalam aplikasi (lonceng di Beranda). */
 export const notifications = pgTable(
   'notifications',
@@ -260,10 +295,11 @@ export const notifications = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    type: text('type', { enum: ['hasil_konsultasi', 'rekap_mingguan', 'rekap_bulanan'] }).notNull(),
+    type: text('type', { enum: ['hasil_konsultasi', 'rekap_mingguan', 'rekap_bulanan', 'sinyal_risiko'] }).notNull(),
     title: text('title').notNull(),
     body: text('body').notNull(),
     resultId: uuid('result_id').references(() => consultationResults.id, { onDelete: 'cascade' }),
+    riskSignalId: uuid('risk_signal_id').references(() => riskSignals.id, { onDelete: 'cascade' }),
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

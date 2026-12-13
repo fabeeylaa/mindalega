@@ -10,6 +10,7 @@ import {
   moodCheckins,
   notifications,
   psychologists,
+  riskSignals,
   users,
 } from '../db/schema.js';
 import { psychId } from '../lib/auth.js';
@@ -20,6 +21,7 @@ import { getInbox } from '../lib/state.js';
 import { toNotification, toResult } from '../lib/results.js';
 import { toPsychologist } from '../lib/serializers.js';
 import { sendResultReadyEmail } from '../services/mailer.js';
+import { getRiskSignalsForPsychologist } from '../lib/riskSignals.js';
 
 /**
  * Portal PSIKOLOG: daftar sesi miliknya dan form hasil konsultasi.
@@ -60,6 +62,23 @@ psychologistPortalRouter.get(
           .where(and(inArray(moodCheckins.userId, sharedUserIds), gte(moodCheckins.date, isoDate(-6))))
       : [];
 
+    // Pasien yang punya sinyal risiko belum ditangani (hanya yang masih mengizinkan berbagi).
+    const openRiskUserIds = new Set(
+      (
+        await db
+          .selectDistinct({ userId: riskSignals.userId })
+          .from(riskSignals)
+          .innerJoin(users, eq(users.id, riskSignals.userId))
+          .where(
+            and(
+              eq(riskSignals.psychologistId, me),
+              eq(riskSignals.status, 'baru'),
+              eq(users.shareSummaryToPsychologist, true),
+            ),
+          )
+      ).map((x) => x.userId),
+    );
+
     res.json(
       rows.map(({ b, u, r }) => ({
         bookingId: b.id,
@@ -79,8 +98,42 @@ psychologistPortalRouter.get(
               .map((m) => ({ date: m.date, mood: m.mood }))
           : null,
         result: r ? toResult(r, b) : null,
+        riskOpen: b.shareSummary && openRiskUserIds.has(u.id),
       })),
     );
+  }),
+);
+
+/** Sinyal risiko pasien milik psikolog ini (yang belum ditangani tampil lebih dulu). */
+psychologistPortalRouter.get(
+  '/risk-signals',
+  asyncHandler(async (req, res) => {
+    const list = await getRiskSignalsForPsychologist(psychId(req));
+    // userId hanya dipakai di server, tidak dikirim ke browser.
+    res.json(list.map(({ userId: _userId, ...rest }) => rest));
+  }),
+);
+
+/** Tandai sinyal sudah ditangani (atau buka lagi). */
+psychologistPortalRouter.patch(
+  '/risk-signals/:id',
+  asyncHandler(async (req, res) => {
+    const { status } = z.object({ status: z.enum(['baru', 'ditangani']) }).parse(req.body);
+    if (!z.string().uuid().safeParse(req.params.id).success) throw new HttpError(404, 'Sinyal tidak ditemukan.');
+    const [updated] = await db
+      .update(riskSignals)
+      .set({ status, handledAt: status === 'ditangani' ? new Date() : null })
+      .where(and(eq(riskSignals.id, req.params.id), eq(riskSignals.psychologistId, psychId(req))))
+      .returning({ id: riskSignals.id, status: riskSignals.status, handledAt: riskSignals.handledAt });
+    if (!updated) throw new HttpError(404, 'Sinyal tidak ditemukan.');
+    // Notifikasi terkait ikut ditandai sudah dibaca.
+    if (status === 'ditangani') {
+      await db
+        .update(notifications)
+        .set({ readAt: new Date() })
+        .where(and(eq(notifications.riskSignalId, updated.id), eq(notifications.userId, req.userId!)));
+    }
+    res.json({ id: updated.id, status: updated.status, handledAt: updated.handledAt?.toISOString() ?? null });
   }),
 );
 

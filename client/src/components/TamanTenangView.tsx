@@ -179,7 +179,7 @@ export function TamanTenangView({
       )}
 
       {/* Dedicated 3D Scene Container */}
-      <div className="w-full h-[270px] relative">
+      <div className="w-full h-[270px] lg:h-[440px] relative">
         <TamanTenangScene
           elements={visibleElements}
           elapsedRef={elapsedRef}

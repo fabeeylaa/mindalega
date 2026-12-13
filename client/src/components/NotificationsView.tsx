@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, Bell, CalendarRange, ClipboardCheck } from 'lucide-react';
+import { BarChart3, Bell, CalendarRange, ClipboardCheck, ShieldAlert } from 'lucide-react';
 import type { AppNotification } from '../types/mindalega';
 
 interface NotificationsViewProps {
@@ -12,6 +12,7 @@ const ICONS: Record<AppNotification['type'], { icon: React.ReactNode; bg: string
   hasil_konsultasi: { icon: <ClipboardCheck size={18} />, bg: '#E6EEFD', fg: '#2F6BE0' },
   rekap_mingguan: { icon: <BarChart3 size={18} />, bg: '#E3F5EC', fg: '#1F9D6B' },
   rekap_bulanan: { icon: <CalendarRange size={18} />, bg: '#EEE9FA', fg: '#6B54B8' },
+  sinyal_risiko: { icon: <ShieldAlert size={18} />, bg: '#FCEBEB', fg: '#D64545' },
 };
 
 function timeAgo(iso: string): string {

@@ -43,6 +43,7 @@ export function toNotification(n: NotificationRow) {
     title: n.title,
     body: n.body,
     resultId: n.resultId,
+    riskSignalId: n.riskSignalId ?? null,
     readAt: n.readAt?.toISOString() ?? null,
     createdAt: n.createdAt.toISOString(),
   };

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { ArrowLeft, BarChart3, Bell, Calendar, ClipboardCheck, Home, Leaf, MessageCircle, Phone, User } from 'lucide-react';
 import type { ScreenId } from '../types/mindalega';
+import { BrandLogo } from './BrandLogo';
 
 interface PhoneShellProps {
   currentScreen: ScreenId;
@@ -31,8 +32,13 @@ const SIDE_ITEMS: Array<{ screen: ScreenId; label: string; icon: React.ReactNode
   { screen: 'profil', label: 'Profil', icon: <User size={19} strokeWidth={1.9} /> },
 ];
 
-/** Layar yang memakai lebar penuh di desktop (multi-kolom). */
-const WIDE_SCREENS: ScreenId[] = ['beranda', 'daftar-psikolog', 'detail-psikolog', 'analisis-mood'];
+/**
+ * Lebar konten di desktop. Semua layar memakai lebar yang sama dengan judul
+ * halaman, supaya rata kiri dengan judul dan tidak terlihat sempit di tengah.
+ * Layar berbentuk formulir pendek tetap dibatasi supaya baris teks tidak terlalu panjang.
+ */
+const DESKTOP_MAX = 'lg:max-w-[1160px]';
+const NARROW_SCREENS: ScreenId[] = ['skrining', 'perasaan', 'premium'];
 
 /** Sapaan sesuai jam di perangkat user. */
 export function greeting(): string {
@@ -98,14 +104,14 @@ export function PhoneShell({
             className="hidden lg:flex w-[256px] shrink-0 flex-col bg-white border-r border-[#E3EAF5] px-4 py-6"
             aria-label="Menu samping"
           >
-            <div className="flex items-center gap-2.5 px-3">
-              <span className="w-9 h-9 rounded-[12px] bg-[#2F6BE0] flex items-center justify-center" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round">
-                  <path d="M4 15c2.5 0 2.5-6 5-6s2.5 6 5 6 2.5-6 5-6" />
-                </svg>
-              </span>
-              <span className="text-[18px] font-extrabold tracking-[-0.01em] text-[#16213A]">MindaLega</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('beranda')}
+              aria-label="MindaLega, ke Beranda"
+              className="flex items-center px-3 cursor-pointer"
+            >
+              <BrandLogo size={40} />
+            </button>
             <nav className="mt-8 space-y-1" aria-label="Navigasi utama desktop">
               {SIDE_ITEMS.map((item) => {
                 const active =
@@ -157,10 +163,11 @@ export function PhoneShell({
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         {!hideTopBar && !isConsultation && (
           <header
-            className={`shrink-0 z-30 px-5 pt-3 pb-2 lg:px-10 lg:pt-6 lg:pb-3 flex items-center justify-between gap-2 ${
+            className={`shrink-0 z-30 px-5 pt-3 pb-2 lg:px-0 lg:pt-6 lg:pb-3 ${
               isProfile ? 'bg-[#2F6BE0] text-white lg:bg-[#EEF4FC] lg:text-[#16213A]' : 'bg-[#EEF4FC] text-[#16213A]'
             }`}
           >
+            <div className={`flex items-center justify-between gap-2 lg:mx-auto lg:px-10 ${DESKTOP_MAX}`}>
             <div className="flex items-center gap-2 min-w-0">
               {showBack && onBack ? (
                 <button
@@ -181,13 +188,8 @@ export function PhoneShell({
                 <h1 className="hidden lg:block text-[24px] font-extrabold tracking-[-0.02em] text-[#16213A]">Beranda</h1>
               )}
               {isHome ? (
-                <div className="flex items-center gap-2 lg:hidden">
-                  <span className="w-[30px] h-[30px] rounded-[10px] bg-[#2F6BE0] flex items-center justify-center" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round">
-                      <path d="M4 15c2.5 0 2.5-6 5-6s2.5 6 5 6 2.5-6 5-6" />
-                    </svg>
-                  </span>
-                  <span className="text-[16px] font-extrabold tracking-[-0.01em] text-[#16213A]">MindaLega</span>
+                <div className="flex items-center lg:hidden">
+                  <BrandLogo size={32} />
                 </div>
               ) : (
                 <h1
@@ -226,6 +228,7 @@ export function PhoneShell({
                 </button>
               )}
             </div>
+            </div>
           </header>
         )}
 
@@ -238,11 +241,11 @@ export function PhoneShell({
           }`}
         >
           <div
-            className={`lg:mx-auto lg:px-5 lg:pt-2 lg:pb-10 ${
-              WIDE_SCREENS.includes(currentScreen) ? 'lg:max-w-[1160px]' : 'lg:max-w-[760px]'
-            } ${currentScreen === 'jurnal' || currentScreen === 'pesan' ? 'h-full' : ''}`}
+            className={`lg:mx-auto lg:px-5 ${DESKTOP_MAX} ${
+              currentScreen === 'jurnal' || currentScreen === 'pesan' ? 'h-full lg:pt-2 lg:pb-6' : 'lg:pt-2 lg:pb-10'
+            }`}
           >
-            {children}
+            <div className={NARROW_SCREENS.includes(currentScreen) ? 'lg:max-w-[760px]' : 'h-full'}>{children}</div>
           </div>
         </main>
 
