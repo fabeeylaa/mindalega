@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   date,
   index,
@@ -26,7 +27,10 @@ export const gardenKindEnum = pgEnum('garden_kind', [
   'kelopak_peach',
 ]);
 export const screeningLevelEnum = pgEnum('screening_level', ['ringan', 'sedang', 'butuh_ruang']);
-export const userRoleEnum = pgEnum('user_role', ['pasien', 'psikolog']);
+export const userRoleEnum = pgEnum('user_role', ['pasien', 'psikolog', 'admin']);
+export const psychologistStatusEnum = pgEnum('psychologist_status', ['menunggu', 'aktif', 'nonaktif']);
+export const paymentTypeEnum = pgEnum('payment_type', ['langganan', 'konsultasi']);
+export const paymentStatusEnum = pgEnum('payment_status', ['berhasil', 'gagal', 'refund']);
 export const followUpEnum = pgEnum('follow_up_plan', ['tidak_perlu', '1_minggu', '2_minggu', '1_bulan']);
 export const riskLevelEnum = pgEnum('risk_level', ['tinggi', 'krisis']);
 export const riskSourceEnum = pgEnum('risk_source', ['jurnal', 'skrining']);
@@ -54,6 +58,25 @@ export const users = pgTable('users', {
   // baris di tabel psychologists lewat psychologistId.
   role: userRoleEnum('role').notNull().default('pasien'),
   psychologistId: text('psychologist_id').references(() => psychologists.id),
+  // Mahasiswa mitra kampus (dicocokkan dari domain email saat daftar, atau diatur admin).
+  campusId: uuid('campus_id').references((): AnyPgColumn => campusPartners.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Paket kampus (B2B): universitas membayar kuota sesi gratis untuk mahasiswanya.
+ * monthlyQuota = total sesi per bulan untuk seluruh kampus,
+ * sessionsPerStudent = batas sesi gratis per mahasiswa per bulan.
+ */
+export const campusPartners = pgTable('campus_partners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  emailDomain: text('email_domain').notNull().unique(),
+  monthlyQuota: integer('monthly_quota').notNull().default(100),
+  sessionsPerStudent: integer('sessions_per_student').notNull().default(2),
+  /** Nilai kontrak per bulan (Rupiah), untuk laporan B2B. */
+  contractValue: integer('contract_value').notNull().default(0),
+  active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -66,6 +89,8 @@ export const subscriptions = pgTable('subscriptions', {
   startedAt: date('started_at'),
   endsAt: date('ends_at'),
   paymentMethod: text('payment_method'),
+  /** Diisi saat pengguna berhenti berlangganan Plus (untuk hitung churn). */
+  canceledAt: timestamp('canceled_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -90,6 +115,12 @@ export const psychologists = pgTable('psychologists', {
   bio: text('bio').notNull(),
   nextSlot: text('next_slot').notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
+  /** 'menunggu' = mendaftar, belum diverifikasi admin. Hanya 'aktif' yang tampil ke pasien. */
+  status: psychologistStatusEnum('status').notNull().default('aktif'),
+  /** Nomor STR/SIPP yang dicek admin saat verifikasi. */
+  licenseNumber: text('license_number'),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const bookings = pgTable(
@@ -108,9 +139,30 @@ export const bookings = pgTable(
     mode: sessionModeEnum('mode').notNull(),
     status: bookingStatusEnum('status').notNull().default('akan_datang'),
     shareSummary: boolean('share_summary').notNull().default(true),
+    /** Diisi kalau sesi ini memakai kuota paket kampus. */
+    campusId: uuid('campus_id').references(() => campusPartners.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('bookings_user_idx').on(t.userId)],
+  (t) => [index('bookings_user_idx').on(t.userId), index('bookings_campus_idx').on(t.campusId, t.date)],
+);
+
+/** Transaksi pembayaran (langganan Plus dan sesi konsultasi berbayar). Masih simulasi. */
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    type: paymentTypeEnum('type').notNull(),
+    amount: integer('amount').notNull(),
+    method: text('method'),
+    status: paymentStatusEnum('status').notNull().default('berhasil'),
+    bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'set null' }),
+    psychologistId: text('psychologist_id').references(() => psychologists.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('payments_created_idx').on(t.createdAt), index('payments_user_idx').on(t.userId)],
 );
 
 export const moodCheckins = pgTable(

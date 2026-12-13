@@ -9,6 +9,7 @@ import {
   journalMessages,
   moodCheckins,
   notifications,
+  payments,
   riskSignals,
   screeningResults,
   subscriptions,
@@ -44,7 +45,8 @@ const MOOD_PRESETS: Array<{ offset: number; mood: Mood }> = [
 
 /** Menghapus semua data milik user (dipakai untuk "Kembalikan data contoh"). */
 export async function clearUserData(tx: Tx, userId: string) {
-  await tx.delete(riskSignals).where(eq(riskSignals.userId, userId)); // notifikasi psikolog terkait ikut terhapus (cascade)
+  await tx.delete(riskSignals).where(eq(riskSignals.userId, userId));
+  await tx.delete(payments).where(eq(payments.userId, userId)); // notifikasi psikolog terkait ikut terhapus (cascade)
   await tx.delete(notifications).where(eq(notifications.userId, userId));
   await tx.delete(consultationResults).where(eq(consultationResults.userId, userId));
   await tx.delete(bookings).where(eq(bookings.userId, userId));

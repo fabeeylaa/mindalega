@@ -1,6 +1,6 @@
 import React from 'react';
 import { Bell, ChevronRight, GraduationCap, LogOut, RotateCcw, Shield, SlidersHorizontal } from 'lucide-react';
-import type { ScreenId, SubscriptionInfo } from '../types/mindalega';
+import type { ScreenId, SubscriptionInfo, CampusInfo } from '../types/mindalega';
 import { getRemainingTrialDays, hasPlusAccess } from '../utils/logic';
 
 interface ProfileViewProps {
@@ -18,6 +18,7 @@ interface ProfileViewProps {
   reduceMotion: boolean;
   reminderEnabled: boolean;
   subscription: SubscriptionInfo;
+  campus: CampusInfo | null;
   onToggleAnonymous: (val: boolean) => void;
   onToggleReduceMotion: (val: boolean) => void;
   onToggleReminder: (val: boolean) => void;
@@ -40,6 +41,7 @@ export function ProfileView({
   reduceMotion,
   reminderEnabled,
   subscription,
+  campus,
   onToggleAnonymous,
   onToggleReduceMotion,
   onToggleReminder,
@@ -127,15 +129,18 @@ export function ProfileView({
             </button>
           </div>
 
-          <div className="p-4 flex items-start gap-3">
-            <GraduationCap size={18} className="text-[#2F6BE0] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[14px] font-semibold text-[#16213A]">Paket Kampus Aktif</p>
-              <p className="text-[12px] text-[#5F6C85] mt-0.5">
-                Universitas Indonesia · 2 sesi gratis/bulan bersama psikolog mitra.
-              </p>
+          {campus && (
+            <div className="p-4 flex items-start gap-3" data-testid="profile-campus-card">
+              <GraduationCap size={18} className="text-[#2F6BE0] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-[14px] font-semibold text-[#16213A]">Paket Kampus Aktif</p>
+                <p className="text-[12px] text-[#5F6C85] mt-0.5">
+                  {campus.name} · {campus.sessionsPerStudent} sesi gratis/bulan bersama psikolog mitra. Terpakai bulan
+                  ini: {Math.min(campus.usedThisMonth, campus.sessionsPerStudent)}/{campus.sessionsPerStudent}.
+                </p>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Preferences */}

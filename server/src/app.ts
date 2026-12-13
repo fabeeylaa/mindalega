@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { env } from './env.js';
 import { db } from './db/client.js';
-import { requireAuth, requirePsychologist } from './lib/auth.js';
+import { requireAdmin, requireAuth, requirePsychologist } from './lib/auth.js';
 import { asyncHandler, errorHandler } from './lib/http.js';
 import { authRouter } from './routes/auth.js';
 import { psychologistsRouter } from './routes/psychologists.js';
@@ -21,6 +21,7 @@ import { subscriptionRouter } from './routes/subscription.js';
 import { resultsRouter } from './routes/results.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { psychologistPortalRouter } from './routes/psychologistPortal.js';
+import { adminRouter } from './routes/admin.js';
 
 export function createApp() {
   const app = express();
@@ -52,6 +53,7 @@ export function createApp() {
   app.use('/api/results', requireAuth, resultsRouter); // hasil konsultasi (pasien)
   app.use('/api/notifications', requireAuth, notificationsRouter);
   app.use('/api/psikolog', requireAuth, requirePsychologist, psychologistPortalRouter); // portal psikolog
+  app.use('/api/admin', requireAuth, requireAdmin, adminRouter); // portal admin (pemilik)
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Endpoint tidak ditemukan.' });

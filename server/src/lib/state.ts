@@ -1,3 +1,4 @@
+import { getCampusInfo } from './campus.js';
 import { asc, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
@@ -119,6 +120,7 @@ export async function buildAppState(userId: string) {
       dailyJournalDate: today,
       consultationResults: results,
       notifications: notifs,
+      campus: await getCampusInfo(user.campusId, userId),
     },
   };
 }

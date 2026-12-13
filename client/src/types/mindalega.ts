@@ -163,6 +163,13 @@ export interface HospitalItem {
   directions: string[];
 }
 
+/** Paket kampus milik pasien (null kalau bukan mahasiswa kampus mitra). */
+export interface CampusInfo {
+  name: string;
+  sessionsPerStudent: number;
+  usedThisMonth: number;
+}
+
 export interface MindaLegaState {
   onboardingDone: boolean;
   todayMood: MoodType | null;
@@ -182,6 +189,7 @@ export interface MindaLegaState {
   dailyJournalDate: string;
   consultationResults: ConsultationResult[];
   notifications: AppNotification[];
+  campus?: CampusInfo | null;
 }
 
 // ---- Hasil konsultasi dari psikolog ----

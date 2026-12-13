@@ -40,6 +40,11 @@ import { MoodAnalysisView } from './components/MoodAnalysisView';
 import { ConsultationResultsView } from './components/ConsultationResultsView';
 import { NotificationsView } from './components/NotificationsView';
 import { PsychologistPortalView } from './components/PsychologistPortalView';
+import { AdminPortalView } from './components/AdminPortalView';
+import { AdminLoginView } from './components/AdminLoginView';
+
+/** Halaman /admin = pintu masuk Portal Admin. */
+const isAdminPath = () => typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/admin';
 
 const SCREEN_TITLES: Record<ScreenId, string> = {
   onboarding: 'MindaLega',
@@ -109,14 +114,31 @@ export default function App() {
     load();
   }, [load]);
 
+  // Halaman login admin: dibuka lewat /admin atau tautan "Masuk sebagai admin".
+  const [adminLogin, setAdminLogin] = useState(isAdminPath);
+  const goAdminLogin = useCallback((on: boolean) => {
+    window.history.pushState(null, '', on ? '/admin' : '/');
+    setAdminLogin(on);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setAdminLogin(isAdminPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const handleLogout = useCallback(() => {
     api.logout();
     setBoot(null);
+    setAdminLogin(isAdminPath());
     setNeedsAuth(true);
   }, []);
 
+  if (needsAuth && adminLogin) {
+    return <AdminLoginView onAuthenticated={() => load()} onBack={() => goAdminLogin(false)} />;
+  }
+
   if (needsAuth) {
-    return <AuthView notice={verifyNotice} onAuthenticated={() => load()} />;
+    return <AuthView notice={verifyNotice} onAuthenticated={() => load()} onAdminLogin={() => goAdminLogin(true)} />;
   }
 
   if (!boot) {
@@ -143,6 +165,12 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  // Akun admin membuka Portal Admin (dari halaman mana pun).
+  if (boot.user.role === 'admin') {
+    if (!isAdminPath()) window.history.replaceState(null, '', '/admin');
+    return <AdminPortalView key={boot.user.id} user={boot.user} onLogout={handleLogout} />;
   }
 
   // Akun psikolog membuka Portal Psikolog (form hasil konsultasi), bukan aplikasi pasien.
@@ -726,6 +754,7 @@ function MindaLegaApp({
           reduceMotion={appState.reduceMotionPref}
           reminderEnabled={appState.reminderEnabled}
           subscription={appState.subscription}
+          campus={appState.campus ?? null}
           onToggleAnonymous={(val) => updateSettings({ anonymousMode: val })}
           onToggleReduceMotion={(val) => updateSettings({ reduceMotionPref: val })}
           onToggleReminder={(val) => updateSettings({ reminderEnabled: val })}

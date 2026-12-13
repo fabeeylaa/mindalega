@@ -12,11 +12,13 @@
     "gemini:check": "npm --prefix server run gemini:check",
     "db:migrate": "npm --prefix server run db:migrate",
     "db:seed": "npm --prefix server run db:seed",
+    "db:seed:admin": "npm --prefix server run db:seed:admin --",
+    "db:backup": "docker exec sehatjiwa-db pg_dump -U sehatjiwa -d sehatjiwa -f /tmp/backup_mindalega.sql && docker cp sehatjiwa-db:/tmp/backup_mindalega.sql ./backup_mindalega.sql",
     "build": "vite build client && npm --prefix server run build",
     "start": "npm --prefix server start",
     "preview": "vite preview client",
     "lint": "tsc --noEmit -p client && npm --prefix server run typecheck",
-    "test": "tsx --test client/src/utils/logic.test.ts server/src/lib/recap.test.ts server/src/lib/risk.test.ts",
+    "test": "tsx --test client/src/utils/logic.test.ts server/src/lib/recap.test.ts server/src/lib/risk.test.ts server/src/lib/csv.test.ts server/src/services/gemini.test.ts",
     "clean": "rm -rf client/dist server/dist"
   },
   "dependencies": {

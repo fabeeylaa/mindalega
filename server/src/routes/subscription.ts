@@ -1,13 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { subscriptions } from '../db/schema.js';
+import { payments, subscriptions } from '../db/schema.js';
 import { uid } from '../lib/auth.js';
 import { isoDate } from '../lib/dates.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { getSubscription } from '../lib/state.js';
 
 export const subscriptionRouter = Router();
+
+/** Harga MindaLega Plus per bulan (Rupiah). */
+export const PLUS_PRICE = 29000;
 
 async function save(userId: string, values: Omit<typeof subscriptions.$inferInsert, 'userId'>) {
   await db
@@ -46,6 +49,8 @@ subscriptionRouter.post(
     const { paymentMethod } = subscribeSchema.parse(req.body);
     const userId = uid(req);
     const current = await getSubscription(userId);
+    // Catat transaksi (untuk laporan pendapatan admin). Pembayaran masih simulasi.
+    await db.insert(payments).values({ userId, type: 'langganan', amount: PLUS_PRICE, method: paymentMethod });
     res.json(
       await save(userId, {
         plan: 'plus',
@@ -53,6 +58,7 @@ subscriptionRouter.post(
         startedAt: isoDate(0),
         endsAt: isoDate(30),
         paymentMethod,
+        canceledAt: null,
       }),
     );
   }),
@@ -70,6 +76,7 @@ subscriptionRouter.post(
         startedAt: current.startedAt,
         endsAt: null,
         paymentMethod: current.paymentMethod ?? null,
+        canceledAt: current.plan === 'plus' ? new Date() : null,
       }),
     );
   }),

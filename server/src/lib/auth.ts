@@ -79,3 +79,20 @@ export function psychId(req: Request): string {
   if (!req.psychologistId) throw new HttpError(403, 'Halaman ini khusus untuk akun psikolog.');
   return req.psychologistId;
 }
+
+/**
+ * Hanya untuk akun admin (pemilik/pengembang). Dipasang SETELAH requireAuth.
+ * Peran dicek ulang ke database di setiap request, jadi mencabut peran admin langsung berlaku.
+ */
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  const userId = req.userId;
+  if (!userId) return next(new HttpError(401, 'Kamu perlu masuk dulu.'));
+  db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+    .then(([user]) => {
+      if (!user || user.role !== 'admin') return next(new HttpError(403, 'Halaman ini khusus untuk admin MindaLega.'));
+      next();
+    }, next);
+}

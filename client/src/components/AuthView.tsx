@@ -14,6 +14,8 @@ export interface AuthNotice {
 interface AuthViewProps {
   /** Dipanggil setelah login/daftar berhasil (token JWT sudah disimpan). */
   onAuthenticated: (user: ApiUser) => void;
+  /** Membuka halaman login khusus admin. */
+  onAdminLogin?: () => void;
   /** Pesan dari hasil klik link verifikasi (mis. "Email berhasil diverifikasi"). */
   notice?: AuthNotice | null;
 }
@@ -28,7 +30,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  *          localStorage -> aplikasi dibuka. Kalau email belum diverifikasi,
  *          server menolak (403) dan layar "Cek emailmu" ditampilkan lagi.
  */
-export function AuthView({ onAuthenticated, notice = null }: AuthViewProps) {
+export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthViewProps) {
   const [mode, setMode] = useState<AuthMode>('masuk');
   const [pendingEmail, setPendingEmail] = useState('');
   const [info, setInfo] = useState<AuthNotice | null>(notice);
@@ -387,6 +389,14 @@ export function AuthView({ onAuthenticated, notice = null }: AuthViewProps) {
             <button type="button" onClick={fillPsychologistDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
               Masuk sebagai psikolog
             </button>
+            {onAdminLogin && (
+              <>
+                <span aria-hidden="true">·</span>
+                <button type="button" onClick={onAdminLogin} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer" data-testid="auth-admin">
+                  Masuk sebagai admin
+                </button>
+              </>
+            )}
           </div>
           </div>
         </div>

@@ -24,7 +24,7 @@ export interface ApiUser {
   name: string;
   email: string | null;
   isGuest: boolean;
-  role?: 'pasien' | 'psikolog';
+  role?: 'pasien' | 'psikolog' | 'admin';
   psychologistId?: string | null;
 }
 

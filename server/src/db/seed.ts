@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, pool } from './client.js';
-import { psychologists, users } from './schema.js';
+import { bookings, psychologists, users } from './schema.js';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, seedAdminDemo } from './adminDemoSeed.js';
 import { PSYCHOLOGIST_SEED } from './psychologistSeed.js';
 import { clearUserData, seedDemoDataForUser } from './demoData.js';
 
@@ -36,6 +37,9 @@ await db.transaction(async (tx) => {
     await tx.insert(users).values(values).onConflictDoUpdate({ target: users.email, set: values });
   }
 
+  // 2b. Akun admin, paket kampus, dan data contoh untuk Portal Admin
+  const { campusIds } = await seedAdminDemo(tx);
+
   // 3. Akun demo "Dina" + data contohnya
   let [demo] = await tx.select().from(users).where(eq(users.email, DEMO_EMAIL));
   if (!demo) {
@@ -52,9 +56,16 @@ await db.transaction(async (tx) => {
   }
   await clearUserData(tx, demo.id);
   await seedDemoDataForUser(tx, demo.id, demo.name);
+  // Dina mahasiswa Universitas Indonesia: sesi dengan Sinta memakai kuota kampus.
+  await tx.update(users).set({ campusId: campusIds[0] }).where(eq(users.id, demo.id));
+  await tx
+    .update(bookings)
+    .set({ campusId: campusIds[0] })
+    .where(and(eq(bookings.userId, demo.id), eq(bookings.psychologistId, 'sinta')));
 });
 
 const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(psychologists);
 console.log(`✔ Seed selesai: ${count} psikolog, akun demo ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+console.log(`✔ Akun admin: ${ADMIN_EMAIL} / ${ADMIN_PASSWORD} (buka http://localhost:3000/admin)`);
 console.log(`✔ Akun psikolog: raka@psikolog.mindalega.id / ${PSYCHOLOGIST_PASSWORD} (ganti "raka" dengan nadia, sinta, bagas, tania, dimas)`);
 await pool.end();

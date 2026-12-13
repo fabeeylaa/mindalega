@@ -2,11 +2,12 @@ import { Router } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { bookings, conversationMessages, conversations, psychologists } from '../db/schema.js';
+import { bookings, campusPartners, conversationMessages, conversations, payments, psychologists } from '../db/schema.js';
 import { uid } from '../lib/auth.js';
 import { ISO_DATE_RE } from '../lib/dates.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { getInbox, getUserOrThrow } from '../lib/state.js';
+import { getInbox, getSubscription, getUserOrThrow, hasPlusAccess } from '../lib/state.js';
+import { campusUsage } from '../lib/campus.js';
 import { toBooking } from '../lib/serializers.js';
 
 export const bookingsRouter = Router();
@@ -44,7 +45,7 @@ bookingsRouter.post(
     const userId = uid(req);
     const user = await getUserOrThrow(userId);
     const [psych] = await db.select().from(psychologists).where(eq(psychologists.id, body.psychologistId));
-    if (!psych) throw new HttpError(404, 'Psikolog tidak ditemukan.');
+    if (!psych || psych.status !== 'aktif') throw new HttpError(404, 'Psikolog tidak ditemukan.');
     if (!psych.formats.includes(body.mode)) {
       throw new HttpError(400, `${psych.name} tidak melayani sesi ${body.mode}.`);
     }
@@ -65,11 +66,42 @@ bookingsRouter.post(
       );
     if (clash) throw new HttpError(409, 'Kamu sudah punya sesi di jam itu. Coba pilih jam lain ya.');
 
+    // Paket kampus: sesi dengan psikolog mitra kampus memakai kuota kampus si mahasiswa.
+    let campusId: string | null = null;
+    if (psych.campusCovered && user.campusId) {
+      const [campus] = await db.select().from(campusPartners).where(eq(campusPartners.id, user.campusId));
+      if (campus?.active) {
+        const usage = await campusUsage(campus.id, userId);
+        if (usage.studentUsed >= campus.sessionsPerStudent) {
+          throw new HttpError(409, `Jatah ${campus.sessionsPerStudent} sesi gratis dari kampusmu bulan ini sudah terpakai.`);
+        }
+        if (usage.campusUsed >= campus.monthlyQuota) {
+          throw new HttpError(409, 'Kuota sesi gratis kampusmu bulan ini sudah habis. Coba pilih psikolog lain ya.');
+        }
+        campusId = campus.id;
+      }
+    }
+
+    // Harga sesi berbayar (Plus hemat 15%, sama dengan tampilan di aplikasi).
+    const plus = hasPlusAccess(await getSubscription(userId));
+    const price = psych.campusCovered ? 0 : plus ? Math.round(psych.price * 0.85) : psych.price;
+
     const booking = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(bookings)
-        .values({ userId, ...body, shareSummary: user.shareSummaryToPsychologist })
+        .values({ userId, ...body, shareSummary: user.shareSummaryToPsychologist, campusId })
         .returning();
+
+      if (price > 0) {
+        await tx.insert(payments).values({
+          userId,
+          type: 'konsultasi',
+          amount: price,
+          method: 'simulasi',
+          bookingId: created.id,
+          psychologistId: psych.id,
+        });
+      }
 
       const [conv] = await tx
         .insert(conversations)

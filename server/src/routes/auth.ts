@@ -11,6 +11,7 @@ import { asyncHandler, HttpError } from '../lib/http.js';
 import { getUserOrThrow } from '../lib/state.js';
 import { env } from '../env.js';
 import { sendVerificationEmail } from '../services/mailer.js';
+import { findCampusByEmail } from '../lib/campus.js';
 
 export const authRouter = Router();
 
@@ -104,6 +105,8 @@ authRouter.post(
           name: body.name,
           email: body.email,
           passwordHash: await bcrypt.hash(body.password, 10),
+          // Mahasiswa kampus mitra langsung terhubung ke paket kampusnya lewat domain email.
+          campusId: (await findCampusByEmail(body.email))?.id ?? null,
           // emailVerifiedAt sengaja dikosongkan: akun belum aktif sampai link diklik.
         })
         .returning();

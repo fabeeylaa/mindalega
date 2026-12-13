@@ -37,3 +37,14 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Cetak / simpan PDF (Portal Admin): warna grafik & lencana ikut tercetak. */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    margin: 12mm;
+  }
+}

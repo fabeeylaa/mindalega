@@ -47,6 +47,15 @@ function getClient(): GoogleGenAI {
  */
 const restingUntil = new Map<string, number>();
 
+let caller: ModelCaller = (...args) => callModel(...args);
+
+/** Khusus tes: ganti pemanggil Gemini dengan versi palsu, dan reset ingatan model. */
+export function __setGeminiCallerForTest(fake: ModelCaller | null) {
+  caller = fake ?? ((...args) => callModel(...args));
+  restingUntil.clear();
+  thinkingByModel.clear();
+}
+
 /** Urutan model untuk permintaan ini: yang tidak sedang istirahat dulu, sesuai urutan di .env. */
 export function modelOrder(now = Date.now()): string[] {
   const ready = env.geminiModels.filter((m) => (restingUntil.get(m) ?? 0) <= now);
@@ -87,12 +96,38 @@ const HINTS: Record<ErrorKind, string> = {
   network: 'Server tidak bisa menghubungi Google. Cek internet, firewall, proxy, atau VPN.',
   auth: 'GEMINI_API_KEY ditolak. Pastikan key benar, tanpa spasi, dan masih aktif.',
   model: 'Nama model tidak dikenali. Cek GEMINI_MODEL di .env (contoh: gemini-3.5-flash-lite).',
-  thinking: 'Model ini tidak mendukung pengaturan thinking, dicoba ulang tanpa thinking.',
+  thinking: 'Model ini tidak mendukung level thinking yang dikirim.',
   other: 'Jalankan "npm run gemini:check" untuk diagnosis.',
 };
 
+/**
+ * Level "berpikir" per model. Tidak semua model menerima semua level (mis. sebagian
+ * model Flash menolak MINIMAL), jadi dicoba berurutan dan level yang berhasil diingat
+ * per model. 'tanpa' = thinkingConfig tidak dikirim sama sekali (pakai bawaan model).
+ */
+export type ThinkingMode = 'minimal' | 'low' | 'tanpa';
+const THINKING_LADDER: ThinkingMode[] = ['minimal', 'low', 'tanpa'];
+const thinkingByModel = new Map<string, ThinkingMode>();
+
+/** Level awal: Flash-Lite mendukung MINIMAL; model lain mulai dari LOW. */
+export function initialThinking(model: string): ThinkingMode {
+  return thinkingByModel.get(model) ?? (model.includes('flash-lite') ? 'minimal' : 'low');
+}
+
+function nextThinking(mode: ThinkingMode): ThinkingMode | null {
+  const i = THINKING_LADDER.indexOf(mode);
+  return i >= 0 && i < THINKING_LADDER.length - 1 ? THINKING_LADDER[i + 1] : null;
+}
+
+function thinkingConfigFor(mode: ThinkingMode) {
+  if (mode === 'tanpa') return {};
+  return { thinkingConfig: { thinkingLevel: mode === 'minimal' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW } };
+}
+
+type ModelCaller = (model: string, prompt: string, thinking: ThinkingMode, timeoutMs: number) => Promise<string>;
+
 /** Satu permintaan dengan batas waktu yang benar-benar membatalkan request (AbortController). */
-async function callModel(model: string, prompt: string, useThinking: boolean, timeoutMs: number): Promise<string> {
+async function callModel(model: string, prompt: string, thinking: ThinkingMode, timeoutMs: number): Promise<string> {
   const ai = getClient();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -105,7 +140,7 @@ async function callModel(model: string, prompt: string, useThinking: boolean, ti
         responseMimeType: 'application/json',
         maxOutputTokens: 600,
         // MINIMAL = hampir tanpa "berpikir", jadi balasan jauh lebih cepat.
-        ...(useThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } : {}),
+        ...thinkingConfigFor(thinking),
         abortSignal: controller.signal,
       },
     });
@@ -206,11 +241,12 @@ export async function generateJournalReply(input: {
     const remaining = deadline - Date.now();
     if (remaining < 3000) break; // waktu total habis, jangan bikin user menunggu lebih lama
     tried.push(model);
-    let useThinking = true;
+    let thinking = initialThinking(model);
     for (;;) {
       const started = Date.now();
       try {
-        const raw = await callModel(model, prompt, useThinking, Math.min(env.geminiTimeoutMs, remaining));
+        const raw = await caller(model, prompt, thinking, Math.max(3000, Math.min(env.geminiTimeoutMs, deadline - Date.now())));
+        thinkingByModel.set(model, thinking); // ingat level yang berhasil untuk model ini
         if (model !== env.geminiModels[0]) {
           console.info(`[gemini] dijawab oleh ${model} (${Date.now() - started} ms)`);
         }
@@ -220,10 +256,16 @@ export async function generateJournalReply(input: {
         const kind = classifyError(err);
         lastKind = kind;
         console.warn(`[gemini] ${model} gagal (${Date.now() - started} ms): ${errorText(err).slice(0, 200)}`);
-        console.warn(`[gemini]   petunjuk: ${HINTS[kind]}`);
-        if (kind === 'thinking' && useThinking) {
-          useThinking = false; // ulangi model yang sama tanpa thinking
-          continue;
+        if (kind !== 'thinking') console.warn(`[gemini]   petunjuk: ${HINTS[kind]}`);
+        if (kind === 'thinking') {
+          const next = nextThinking(thinking);
+          if (next) {
+            // Ulangi model yang sama dengan level lebih longgar, dan ingat untuk pesan berikutnya.
+            thinking = next;
+            thinkingByModel.set(model, next);
+            console.warn(`[gemini]   ${model}: dicoba ulang dengan thinking "${next}"`);
+            continue;
+          }
         }
         if (kind === 'auth') {
           // Key salah: model lain pun pasti gagal.
