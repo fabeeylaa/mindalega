@@ -272,7 +272,7 @@ export function ScheduleView({
           aria-modal="true"
           aria-label="Ubah jadwal sesi"
         >
-          <div className="w-full max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
+          <div className="w-full md:max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[17px] font-bold text-[#16213A]">Ubah jadwal sesi</h3>
               <button

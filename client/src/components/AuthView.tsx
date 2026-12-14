@@ -117,7 +117,7 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
   return (
     <div className="min-h-screen w-full bg-[#EEF4FC] flex flex-col items-center justify-start md:justify-center md:py-5 lg:px-8 lg:py-10">
       <div
-        className="w-full max-w-[390px] min-h-[100dvh] md:min-h-0 md:h-[844px] bg-white md:rounded-[32px] md:border md:border-[#DCE6F4] md:shadow-[0_18px_48px_rgba(22,33,58,0.08)] flex flex-col relative overflow-y-auto lg:max-w-[1040px] lg:h-auto lg:min-h-[620px] lg:flex-row lg:overflow-hidden"
+        className="w-full md:max-w-[390px] min-h-[100dvh] md:min-h-0 md:h-[844px] bg-white md:rounded-[32px] md:border md:border-[#DCE6F4] md:shadow-[0_18px_48px_rgba(22,33,58,0.08)] flex flex-col relative overflow-y-auto lg:max-w-[1040px] lg:h-auto lg:min-h-[620px] lg:flex-row lg:overflow-hidden"
         data-testid="auth-screen"
       >
         {/* Header teal melengkung, senada dengan header Profil */}
@@ -332,17 +332,15 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
             Sesi terenkripsi dan password tidak pernah disimpan apa adanya.
           </p>
 
-          <div className="mt-auto pt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12px] text-[#5F6C85]">
+          <div className="mt-auto pt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[12px] text-[#5F6C85]">
             <button type="button" onClick={handleGuest} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
               Coba dulu tanpa akun
             </button>
             {DEMO_MODE && (
               <>
-                <span aria-hidden="true">·</span>
                 <button type="button" onClick={fillDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
                   Pakai akun demo
                 </button>
-                <span aria-hidden="true">·</span>
                 <button type="button" onClick={fillPsychologistDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
                   Masuk sebagai psikolog
                 </button>
@@ -350,7 +348,6 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
             )}
             {onAdminLogin && (
               <>
-                <span aria-hidden="true">·</span>
                 <button type="button" onClick={onAdminLogin} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer" data-testid="auth-admin">
                   Masuk sebagai admin
                 </button>
@@ -368,7 +365,7 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
           aria-label="Kebijakan Privasi"
           onClick={() => setShowPrivacy(false)}
         >
-          <div className="w-full max-w-[420px] bg-white rounded-t-[24px] md:rounded-[20px] p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full md:max-w-[420px] bg-white rounded-t-[24px] md:rounded-[20px] p-5" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-[17px] font-bold text-[#16213A]">Kebijakan Privasi</h2>
             <ul className="mt-3 space-y-2 text-[13.5px] text-[#5F6C85] leading-relaxed list-disc pl-5">
               <li>Jurnal dan mood kamu cuma untukmu. Psikolog hanya lihat ringkasan kalau kamu izinkan.</li>

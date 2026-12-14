@@ -130,7 +130,7 @@ export function PaymentSheet({
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/40 flex items-end md:items-center justify-center md:p-4" role="dialog" aria-modal="true" aria-label="Pembayaran">
-      <div className="w-full max-w-[420px] max-h-[94dvh] overflow-y-auto bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4" data-testid="payment-sheet">
+      <div className="w-full md:max-w-[420px] max-h-[94dvh] overflow-y-auto bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4" data-testid="payment-sheet">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="w-10 h-10 rounded-[12px] bg-[#E6EEFD] text-[#2F6BE0] flex items-center justify-center">

@@ -1,3 +1,4 @@
 # Backend jalan di Render, jadi Vercel cukup build frontend (folder client).
+# Pakai garis miring di depan supaya client/src/api TIDAK ikut diabaikan.
 /api
 /server

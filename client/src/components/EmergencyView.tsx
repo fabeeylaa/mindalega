@@ -170,7 +170,7 @@ export function EmergencyView({ onBack }: EmergencyViewProps) {
           aria-modal="true"
           aria-label="Pilihan panggilan darurat"
         >
-          <div className="w-full max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
+          <div className="w-full md:max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[17px] font-bold text-[#16213A]">Sambungkan ke layanan darurat</h3>
               <button
@@ -218,7 +218,7 @@ export function EmergencyView({ onBack }: EmergencyViewProps) {
           aria-modal="true"
           aria-label={`Rute ke ${routeHospital.name}`}
         >
-          <div className="w-full max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
+          <div className="w-full md:max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-[16px] font-bold text-[#16213A]">{routeHospital.name}</h3>

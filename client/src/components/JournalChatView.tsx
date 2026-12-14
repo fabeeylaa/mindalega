@@ -322,7 +322,7 @@ export function JournalChatView({
           aria-modal="true"
           aria-label="Pola mood minggu ini"
         >
-          <div className="w-full max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
+          <div className="w-full md:max-w-[390px] bg-white rounded-t-[24px] md:rounded-[20px] p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-[17px] font-bold text-[#16213A]">Pola mood minggu ini</h3>
               <button

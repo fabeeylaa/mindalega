@@ -96,7 +96,7 @@ export function PhoneShell({
   return (
     <div className="min-h-screen w-full bg-[#DCE6F4] flex flex-col items-center justify-start md:justify-center md:py-5 lg:py-0 lg:block">
       <div
-        className="w-full max-w-[390px] h-[100dvh] md:h-[844px] bg-[#EEF4FC] md:rounded-[36px] md:shadow-[0_24px_60px_rgba(20,40,90,0.16)] lg:max-w-none lg:h-screen lg:rounded-none lg:shadow-none flex flex-col lg:flex-row relative overflow-hidden"
+        className="w-full md:max-w-[390px] h-[100dvh] md:h-[844px] bg-[#EEF4FC] md:rounded-[36px] md:shadow-[0_24px_60px_rgba(20,40,90,0.16)] lg:max-w-none lg:h-screen lg:rounded-none lg:shadow-none flex flex-col lg:flex-row relative overflow-hidden"
         data-testid="phone-frame"
       >
         {!hideBottomNav && (
