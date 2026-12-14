@@ -11,6 +11,14 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* HP: halaman tidak memantul saat di-scroll mentok. */
+  @media (max-width: 767px) {
+    html,
+    body {
+      overscroll-behavior: none;
+    }
+  }
+
   button:focus-visible,
   a:focus-visible,
   input:focus-visible {
