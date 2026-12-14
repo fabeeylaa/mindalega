@@ -29,7 +29,7 @@ export interface AdminTransaction {
   customer: string;
   amount: number;
   method: string | null;
-  status: 'berhasil' | 'gagal' | 'refund';
+  status: 'berhasil' | 'gagal' | 'refund' | 'menunggu' | 'kedaluwarsa';
 }
 
 export interface AdminRevenue {
@@ -102,6 +102,8 @@ export interface AdminCampus {
   usagePct: number;
   studentsUsingThisMonth: number;
   studentsRegistered: number;
+  /** Jumlah mahasiswa contoh (tombol demo). */
+  demoStudents: number;
 }
 
 export type AdminCampusInput = Pick<

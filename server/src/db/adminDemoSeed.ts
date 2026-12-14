@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
-import { and, eq, isNull, like } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray, isNull, like } from 'drizzle-orm';
 import type { Tx } from './client.js';
 import {
   bookings,
@@ -22,7 +23,8 @@ import type { PsychologistSeed } from './psychologistSeed.js';
  */
 
 export const ADMIN_EMAIL = 'admin@mindalega.id';
-export const ADMIN_PASSWORD = 'admin12345';
+// Untuk deploy publik, isi SEED_ADMIN_PASSWORD di env sebelum seed supaya password admin tidak pakai contoh.
+export const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'admin12345';
 const DEMO_DOMAIN = 'demo.mindalega.id';
 
 export const CAMPUS_SEED = [
@@ -287,30 +289,69 @@ export async function seedAdminDemo(tx: Tx, { withSamples = true }: { withSample
   if (someUsers[0]) await tx.insert(payments).values({ userId: someUsers[0].id, type: 'langganan', amount: 29000, method: 'OVO', status: 'gagal', createdAt: atDay(-1, 15) });
   if (someUsers[1]) await tx.insert(payments).values({ userId: someUsers[1].id, type: 'konsultasi', amount: 75000, method: 'QRIS', status: 'refund', psychologistId: 'nadia', createdAt: atDay(-4, 10) });
 
-  // 5. Sinyal risiko contoh (hanya untuk angka di portal admin; isinya kosong).
-  const riskUsers = await tx.select({ id: users.id }).from(users).where(like(users.email, `%@${DEMO_DOMAIN}`)).limit(14);
-  const psychIds = ['nadia', 'raka', 'sinta', 'bagas', 'tania', 'dimas'];
-  // Izin berbagi dimatikan supaya data contoh ini tidak muncul di Portal Psikolog.
-  for (const ru of riskUsers) {
-    await tx.update(users).set({ shareSummaryToPsychologist: false }).where(eq(users.id, ru.id));
+  // 5. Sinyal risiko contoh (hanya angka dan status untuk portal admin; tanpa isi jurnal).
+  await seedRiskSamples(tx);
+
+  return { campusIds };
+}
+
+const RISK_SAMPLE_COUNT = 14;
+
+/**
+ * Membuat ulang sinyal risiko CONTOH (aman dijalankan berulang kali).
+ * Hanya menyentuh pasien contoh @demo.mindalega.id; sinyal risiko pasien asli tidak diubah.
+ * Kalau pasien contoh belum ada, dibuat akun contoh minimal `risiko-N@demo.mindalega.id`.
+ */
+export async function seedRiskSamples(tx: Tx, count = RISK_SAMPLE_COUNT) {
+  const rand = rng(Date.now() % 100000);
+  let riskUsers = await tx.select({ id: users.id }).from(users).where(like(users.email, `%@${DEMO_DOMAIN}`)).limit(count);
+  if (riskUsers.length < count) {
+    const passwordHash = await bcrypt.hash(randomUUID(), 10);
+    for (let i = riskUsers.length; i < count; i++) {
+      await tx
+        .insert(users)
+        .values({ email: `risiko-${i + 1}@${DEMO_DOMAIN}`, passwordHash, name: `Pasien Contoh ${i + 1}`, onboardingDone: true, emailVerifiedAt: new Date() })
+        .onConflictDoNothing();
+    }
+    riskUsers = await tx.select({ id: users.id }).from(users).where(like(users.email, `%@${DEMO_DOMAIN}`)).limit(count);
   }
-  for (const [i, ru] of riskUsers.entries()) {
-    const createdOff = -Math.floor(rand() * 45);
-    const created = atDay(createdOff, 7 + Math.floor(rand() * 15));
-    const handled = i < 10;
-    const responseMin = 15 + Math.floor(rand() * 600);
+  const ids = riskUsers.map((u) => u.id);
+  if (ids.length === 0) return 0;
+
+  // Izin berbagi dimatikan supaya data contoh ini tidak muncul di Portal Psikolog.
+  await tx.update(users).set({ shareSummaryToPsychologist: false }).where(inArray(users.id, ids));
+  // Hapus sinyal contoh lama dulu supaya tidak menumpuk.
+  await tx.delete(riskSignals).where(inArray(riskSignals.userId, ids));
+
+  const psychIds = (await tx.select({ id: psychologists.id }).from(psychologists).where(eq(psychologists.status, 'aktif'))).map((p) => p.id);
+  if (psychIds.length === 0) return 0;
+
+  const HOUR = 60 * 60 * 1000;
+  for (const [i, id] of ids.entries()) {
+    // 3 kasus terbaru masih terbuka (beberapa jam lalu), sisanya sudah ditangani dalam 15 menit sampai 2 hari.
+    const open = i < 3;
+    const created = open
+      ? new Date(Date.now() - (2 + i * 5) * HOUR)
+      : atDay(-1 - Math.floor(rand() * 50), 7 + Math.floor(rand() * 15));
+    const responseMin = i % 5 === 0 ? 900 + Math.floor(rand() * 2000) : 15 + Math.floor(rand() * 400);
     await tx.insert(riskSignals).values({
-      userId: ru.id,
+      userId: id,
       psychologistId: psychIds[i % psychIds.length],
-      source: rand() < 0.6 ? 'jurnal' : 'skrining',
-      level: rand() < 0.35 ? 'krisis' : 'tinggi',
+      source: i % 3 === 1 ? 'skrining' : 'jurnal',
+      level: i % 4 === 0 ? 'krisis' : 'tinggi',
       reason: 'Data contoh',
       excerpt: null,
-      status: handled ? 'ditangani' : 'baru',
-      handledAt: handled ? new Date(created.getTime() + responseMin * 60000) : null,
+      status: open ? 'baru' : 'ditangani',
+      handledAt: open ? null : new Date(created.getTime() + responseMin * 60000),
       createdAt: created,
     });
   }
+  return ids.length;
+}
 
-  return { campusIds };
+/** Menghapus semua sinyal risiko milik pasien contoh @demo.mindalega.id. */
+export async function clearRiskSamples(tx: Tx) {
+  const demo = tx.select({ id: users.id }).from(users).where(like(users.email, `%@${DEMO_DOMAIN}`));
+  const rows = await tx.delete(riskSignals).where(inArray(riskSignals.userId, demo)).returning({ id: riskSignals.id });
+  return rows.length;
 }

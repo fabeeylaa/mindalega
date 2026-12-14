@@ -5,6 +5,7 @@ import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { env } from '../env.js';
 import { HttpError } from './http.js';
+import { readSessionCookie } from './session.js';
 
 interface TokenPayload {
   sub: string;
@@ -23,11 +24,23 @@ export function signToken(userId: string): string {
   return jwt.sign({ sub: userId } satisfies TokenPayload, env.jwtSecret, { expiresIn: '30d' });
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Wajib login. Token dibaca dari cookie httpOnly (browser) atau header Authorization: Bearer (skrip/tes).
+ * Untuk permintaan yang mengubah data lewat cookie, browser juga wajib mengirim header X-MindaLega.
+ * Situs lain tidak bisa menambah header itu tanpa izin CORS, jadi serangan CSRF tertolak.
+ */
 export function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.header('authorization') ?? '';
-  const [scheme, token] = header.split(' ');
-  if (scheme !== 'Bearer' || !token) {
+  const [scheme, bearer] = header.split(' ');
+  const fromHeader = scheme === 'Bearer' && bearer ? bearer : null;
+  const token = fromHeader ?? readSessionCookie(req);
+  if (!token) {
     return next(new HttpError(401, 'Kamu perlu masuk dulu.'));
+  }
+  if (!fromHeader && !SAFE_METHODS.has(req.method) && !req.header('x-mindalega')) {
+    return next(new HttpError(403, 'Permintaan ditolak demi keamanan. Muat ulang halaman lalu coba lagi.'));
   }
   try {
     const payload = jwt.verify(token, env.jwtSecret) as TokenPayload;

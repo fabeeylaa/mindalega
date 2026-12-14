@@ -38,7 +38,7 @@ const SIDE_ITEMS: Array<{ screen: ScreenId; label: string; icon: React.ReactNode
  * Layar berbentuk formulir pendek tetap dibatasi supaya baris teks tidak terlalu panjang.
  */
 const DESKTOP_MAX = 'lg:max-w-[1160px]';
-const NARROW_SCREENS: ScreenId[] = ['skrining', 'perasaan', 'premium'];
+const NARROW_SCREENS: ScreenId[] = ['skrining', 'perasaan'];
 
 /** Sapaan sesuai jam di perangkat user. */
 export function greeting(): string {

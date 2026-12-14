@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, MailCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { BrandMark } from './BrandLogo';
-import { api, DEMO_ACCOUNT, DEMO_PSYCHOLOGIST_ACCOUNT, type ApiUser } from '../api/mindalega';
-import { ApiError } from '../api/client';
+import { api, DEMO_ACCOUNT, DEMO_MODE, DEMO_PSYCHOLOGIST_ACCOUNT, type ApiUser } from '../api/mindalega';
 
-type AuthMode = 'masuk' | 'daftar' | 'cek-email';
+type AuthMode = 'masuk' | 'daftar';
 
 export interface AuthNotice {
   type: 'success' | 'error';
@@ -12,11 +11,11 @@ export interface AuthNotice {
 }
 
 interface AuthViewProps {
-  /** Dipanggil setelah login/daftar berhasil (token JWT sudah disimpan). */
+  /** Dipanggil setelah login/daftar berhasil (sesi sudah disimpan server di cookie httpOnly). */
   onAuthenticated: (user: ApiUser) => void;
   /** Membuka halaman login khusus admin. */
   onAdminLogin?: () => void;
-  /** Pesan dari hasil klik link verifikasi (mis. "Email berhasil diverifikasi"). */
+  /** Pesan info di atas form (opsional). */
   notice?: AuthNotice | null;
 }
 
@@ -24,15 +23,14 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Halaman Masuk & Daftar.
- * Daftar : isi form -> POST /api/auth/register -> layar "Cek emailmu"
- *          -> user klik link di email -> balik ke sini dan masuk.
- * Masuk  : POST /api/auth/login -> server balas token JWT -> disimpan di
- *          localStorage -> aplikasi dibuka. Kalau email belum diverifikasi,
- *          server menolak (403) dan layar "Cek emailmu" ditampilkan lagi.
+ * Daftar : isi form + setujui Kebijakan Privasi -> POST /api/auth/register -> akun langsung aktif.
+ * Masuk  : POST /api/auth/login -> server menyimpan sesi di cookie httpOnly -> aplikasi dibuka.
+ * Pengaman di server: password kuat, hash bcrypt, rate limit percobaan, dan cookie aman.
  */
 export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthViewProps) {
   const [mode, setMode] = useState<AuthMode>('masuk');
-  const [pendingEmail, setPendingEmail] = useState('');
+  const [agreePrivacy, setAgreePrivacy] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const [info, setInfo] = useState<AuthNotice | null>(notice);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -57,8 +55,10 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
     if (isRegister && name.trim().length < 2) return 'Nama minimal 2 huruf ya.';
     if (!EMAIL_RE.test(email.trim())) return 'Format email belum benar.';
     if (isRegister && password.length < 8) return 'Password minimal 8 karakter.';
+    if (isRegister && (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password))) return 'Password harus berisi huruf dan angka.';
     if (!isRegister && password.length === 0) return 'Password wajib diisi.';
     if (isRegister && password !== confirmPassword) return 'Konfirmasi password belum sama.';
+    if (isRegister && !agreePrivacy) return 'Centang persetujuan Kebijakan Privasi dulu ya.';
     return null;
   };
 
@@ -74,39 +74,15 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
     setInfo(null);
     setLoading(true);
     try {
-      if (isRegister) {
-        // Daftar berhasil -> belum boleh masuk, tampilkan layar "Cek emailmu".
-        const res = await api.register(name.trim(), email.trim(), password);
-        setPendingEmail(res.email);
-        setMode('cek-email');
-        setLoading(false);
-      } else {
-        onAuthenticated(await api.login(email.trim(), password));
-      }
+      onAuthenticated(
+        isRegister
+          ? await api.register(name.trim(), email.trim(), password, agreePrivacy)
+          : await api.login(email.trim(), password),
+      );
     } catch (err) {
-      // Server bilang email belum diverifikasi -> arahkan ke layar "Cek emailmu".
-      if (err instanceof ApiError && (err.data as { code?: string } | null)?.code === 'EMAIL_NOT_VERIFIED') {
-        setPendingEmail(email.trim().toLowerCase());
-        setMode('cek-email');
-        setInfo({ type: 'error', text: err.message });
-      } else {
-        setError(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
-      }
+      setError(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
       setLoading(false);
     }
-  };
-
-  const handleResend = async () => {
-    if (loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.resendVerification(pendingEmail);
-      setInfo({ type: 'success', text: res.message });
-    } catch (err) {
-      setInfo({ type: 'error', text: err instanceof Error ? err.message : 'Gagal mengirim ulang.' });
-    }
-    setLoading(false);
   };
 
   const handleGuest = async () => {
@@ -151,11 +127,7 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
           </div>
           <h1 className="mt-3 text-[22px] lg:mt-5 lg:text-[32px] font-bold lg:font-extrabold tracking-[-0.01em]">MindaLega</h1>
           <p className="mt-1 text-[14px] lg:text-[16px] text-white/85">
-            {mode === 'cek-email'
-              ? 'Satu langkah lagi sebelum mulai.'
-              : isRegister
-                ? 'Bikin akun dulu, biar ceritamu tersimpan aman.'
-                : 'Hai, senang kamu balik lagi.'}
+            {isRegister ? 'Bikin akun dulu, biar ceritamu tersimpan aman.' : 'Hai, senang kamu balik lagi.'}
           </p>
           <ul className="hidden lg:block mt-8 space-y-3 text-[14px] text-white/90">
             {[
@@ -173,54 +145,6 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
 
         <div className="px-6 -mt-6 pb-8 flex-1 flex flex-col lg:mt-0 lg:px-12 lg:py-10 lg:justify-center lg:overflow-y-auto">
           <div className="lg:w-full lg:max-w-[400px] lg:mx-auto flex-1 lg:flex-none flex flex-col">
-          {mode === 'cek-email' ? (
-            <div
-              className="rounded-[16px] bg-white border border-[#E3EAF5] p-5 shadow-[0_2px_8px_rgba(22,33,58,0.06)] text-center"
-              data-testid="auth-check-email"
-            >
-              <div className="mx-auto w-14 h-14 rounded-full bg-[#E6EEFD] text-[#2F6BE0] flex items-center justify-center">
-                <MailCheck size={28} />
-              </div>
-              <h2 className="mt-3 text-[18px] font-bold text-[#16213A]">Cek emailmu dulu ya</h2>
-              <p className="mt-2 text-[14px] text-[#5F6C85] leading-relaxed">
-                Kami sudah kirim link verifikasi ke <span className="font-semibold text-[#16213A] break-all">{pendingEmail}</span>.
-                Klik link-nya (berlaku 24 jam), lalu balik ke sini untuk masuk.
-              </p>
-              <p className="mt-2 text-[12px] text-[#5F6C85]">Nggak ketemu? Coba cek folder Spam/Promosi.</p>
-
-              {info && (
-                <p
-                  role="status"
-                  className={`mt-4 rounded-[10px] px-3.5 py-2.5 text-[13px] font-medium text-left ${
-                    info.type === 'success' ? 'bg-[#E6EEFD] text-[#2457BD]' : 'bg-[#FDECE4] text-[#9A4A2A]'
-                  }`}
-                >
-                  {info.text}
-                </p>
-              )}
-
-              <button
-                type="button"
-                onClick={handleResend}
-                disabled={loading}
-                className="mt-4 w-full min-h-[46px] rounded-[12px] border border-[#2F6BE0] text-[#2F6BE0] hover:bg-[#EEF4FC] disabled:opacity-60 text-[14px] font-semibold cursor-pointer"
-                data-testid="auth-resend"
-              >
-                {loading ? 'Mengirim...' : 'Kirim ulang link verifikasi'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  switchMode('masuk');
-                  setEmail(pendingEmail);
-                }}
-                className="mt-2 w-full min-h-[46px] rounded-[12px] bg-[#2F6BE0] hover:bg-[#2457BD] text-white text-[14px] font-semibold cursor-pointer"
-              >
-                Sudah verifikasi? Masuk
-              </button>
-            </div>
-          ) : (
-          <>
           {/* Tab Masuk / Daftar */}
           <div
             className="grid grid-cols-2 rounded-[14px] bg-white border border-[#E3EAF5] p-1 shadow-[0_2px_8px_rgba(22,33,58,0.06)]"
@@ -303,7 +227,7 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
                 <input
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={isRegister ? 'new-password' : 'current-password'}
-                  placeholder={isRegister ? 'Minimal 8 karakter' : 'Password kamu'}
+                  placeholder={isRegister ? 'Min. 8 karakter, huruf + angka' : 'Password kamu'}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -344,6 +268,34 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
               </label>
             )}
 
+            {isRegister && (
+              <label className="flex items-center gap-2 text-[13px] text-[#5F6C85] cursor-pointer" data-testid="auth-privacy">
+                <input
+                  type="checkbox"
+                  checked={agreePrivacy}
+                  onChange={(e) => {
+                    setAgreePrivacy(e.target.checked);
+                    setError(null);
+                  }}
+                  className="w-4 h-4 accent-[#2F6BE0] shrink-0"
+                  data-testid="auth-agree"
+                />
+                <span>
+                  Saya setuju dengan{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowPrivacy(true);
+                    }}
+                    className="font-semibold text-[#2F6BE0] hover:underline cursor-pointer"
+                  >
+                    Kebijakan Privasi
+                  </button>
+                </span>
+              </label>
+            )}
+
             {error && (
               <p
                 role="alert"
@@ -374,21 +326,28 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
               {isRegister ? 'Masuk di sini' : 'Daftar gratis'}
             </button>
           </p>
-          </>
-          )}
+
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-[11.5px] text-[#5F6C85]">
+            <ShieldCheck size={13} className="text-[#2F6BE0]" />
+            Sesi terenkripsi dan password tidak pernah disimpan apa adanya.
+          </p>
 
           <div className="mt-auto pt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12px] text-[#5F6C85]">
             <button type="button" onClick={handleGuest} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
               Coba dulu tanpa akun
             </button>
-            <span aria-hidden="true">·</span>
-            <button type="button" onClick={fillDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
-              Pakai akun demo
-            </button>
-            <span aria-hidden="true">·</span>
-            <button type="button" onClick={fillPsychologistDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
-              Masuk sebagai psikolog
-            </button>
+            {DEMO_MODE && (
+              <>
+                <span aria-hidden="true">·</span>
+                <button type="button" onClick={fillDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
+                  Pakai akun demo
+                </button>
+                <span aria-hidden="true">·</span>
+                <button type="button" onClick={fillPsychologistDemo} className="hover:text-[#16213A] underline-offset-2 hover:underline cursor-pointer">
+                  Masuk sebagai psikolog
+                </button>
+              </>
+            )}
             {onAdminLogin && (
               <>
                 <span aria-hidden="true">·</span>
@@ -401,6 +360,37 @@ export function AuthView({ onAuthenticated, onAdminLogin, notice = null }: AuthV
           </div>
         </div>
       </div>
+      {showPrivacy && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-end md:items-center justify-center md:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Kebijakan Privasi"
+          onClick={() => setShowPrivacy(false)}
+        >
+          <div className="w-full max-w-[420px] bg-white rounded-t-[24px] md:rounded-[20px] p-5" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-[17px] font-bold text-[#16213A]">Kebijakan Privasi</h2>
+            <ul className="mt-3 space-y-2 text-[13.5px] text-[#5F6C85] leading-relaxed list-disc pl-5">
+              <li>Jurnal dan mood kamu cuma untukmu. Psikolog hanya lihat ringkasan kalau kamu izinkan.</li>
+              <li>Password disimpan terenkripsi, tidak bisa dibaca siapa pun.</li>
+              <li>Data tidak dijual atau dibagikan ke pihak lain.</li>
+              <li>Pengguna minimal 17 tahun atau didampingi orang tua/wali.</li>
+              <li>MindaLega bukan layanan darurat. Dalam bahaya, hubungi 119 ext 8.</li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => {
+                setAgreePrivacy(true);
+                setShowPrivacy(false);
+                setError(null);
+              }}
+              className="mt-4 w-full min-h-[46px] rounded-[12px] bg-[#2F6BE0] hover:bg-[#2457BD] text-white text-[14px] font-semibold cursor-pointer"
+            >
+              Saya setuju
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

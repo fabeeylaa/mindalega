@@ -20,7 +20,7 @@ interface PremiumViewProps {
 const PAYMENT_METHODS = [
   { id: 'QRIS', label: 'QRIS (Semua e-wallet & bank)' },
   { id: 'GoPay', label: 'GoPay' },
-  { id: 'OVO', label: 'OVO' },
+  { id: 'ShopeePay', label: 'ShopeePay' },
   { id: 'BCA Virtual Account', label: 'BCA Virtual Account' },
 ];
 
@@ -105,6 +105,7 @@ export function PremiumView({
         </div>
       )}
 
+      <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-5 lg:items-start">
       {/* Clean Comparison List (avoids cramped 3-col text wrapping & scattered checkmarks) */}
       <section className="rounded-[16px] bg-white border border-[#E3EAF5] overflow-hidden">
         <div className="flex items-center justify-between bg-white px-4 py-2.5 text-[12px] font-bold text-[#16213A] border-b border-[#E3EAF5]">
@@ -126,6 +127,7 @@ export function PremiumView({
         </div>
       </section>
 
+      <div className="space-y-5 lg:sticky lg:top-4 lg:bg-white lg:border lg:border-[#E3EAF5] lg:rounded-[16px] lg:p-4 lg:space-y-4">
       {/* Reassurance note */}
       <p className="text-[12px] text-[#5F6C85] leading-relaxed">
         Layanan Darurat 24 jam, check-in harian, skrining singkat, dan psikolog program kampus tetap gratis selamanya.
@@ -174,6 +176,9 @@ export function PremiumView({
         >
           Nanti saja
         </button>
+      </div>
+
+      </div>
       </div>
 
       {/* Checkout Sheet */}
@@ -234,7 +239,7 @@ export function PremiumView({
               }}
               className="w-full min-h-[48px] rounded-[12px] bg-[#2F6BE0] hover:bg-[#2457BD] text-white text-[14px] font-semibold cursor-pointer"
             >
-              Bayar Rp29.000 & Aktifkan Sekarang
+              Lanjut bayar Rp29.000
             </button>
           </div>
         </div>

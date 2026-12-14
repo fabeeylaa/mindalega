@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   ClipboardList,
+  GraduationCap,
   Leaf,
   MessageCircle,
   Search,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import type {
   Booking,
+  CampusInfo,
   MoodCheckIn,
   MoodType,
   Psychologist,
@@ -40,6 +42,7 @@ interface HomeViewProps {
   psychologists: Psychologist[];
   bookings?: Booking[];
   subscription: SubscriptionInfo;
+  campus?: CampusInfo | null;
   onSelectMood: (mood: MoodType) => void;
   onNavigate: (screen: ScreenId) => void;
   onSelectFeeling: (feelingId: string) => void;
@@ -53,6 +56,7 @@ export function HomeView({
   psychologists,
   bookings = [],
   subscription,
+  campus = null,
   onSelectMood,
   onNavigate,
   onSelectFeeling,
@@ -146,7 +150,7 @@ export function HomeView({
       })}
       <div className="space-y-3">
         {onlinePsychologists.map((p) => {
-          const pricing = computeSessionPrice(p.price, p.originalPrice, plusActive);
+          const pricing = computeSessionPrice(p.price, p.originalPrice, plusActive, (campus?.remaining ?? 0) > 0);
           return (
             <div key={p.id} className={`rounded-[20px] bg-white p-3.5 flex items-center gap-3 ${cardShadow}`}>
               <PsychologistAvatar src={p.photo} name={p.name} className="w-[52px] h-[52px] rounded-full" online />
@@ -157,10 +161,10 @@ export function HomeView({
                   <Star size={13} className="fill-[#F2B84B] text-[#F2B84B]" />
                   <span className="font-semibold text-[#16213A]">{p.rating.toFixed(1)}</span>
                   <span className="text-[#97A2B8]">·</span>
-                  {pricing.isPlusDiscount && pricing.crossedPrice ? (
+                  {(pricing.isPlusDiscount || pricing.isCampus) && pricing.crossedPrice ? (
                     <span className="text-[11px] text-[#97A2B8] line-through">{formatRupiah(pricing.crossedPrice)}</span>
                   ) : null}
-                  <span className="font-bold text-[#16213A]">{formatRupiah(pricing.finalPrice)}</span>
+                  <span className="font-bold text-[#16213A]">{pricing.finalPrice === 0 ? 'Gratis' : formatRupiah(pricing.finalPrice)}</span>
                 </div>
               </div>
               <button
@@ -209,6 +213,34 @@ export function HomeView({
           </button>
         </div>
       </section>
+
+      {/* Mitra kampus */}
+      {campus && (
+        <button
+          type="button"
+          onClick={() => onNavigate('daftar-psikolog')}
+          className={`w-full text-left rounded-[20px] bg-white p-4 flex items-center gap-3.5 cursor-pointer ${cardShadow}`}
+          data-testid="home-campus-card"
+        >
+          <span className="w-11 h-11 rounded-[14px] bg-[#E6EEFD] text-[#2F6BE0] flex items-center justify-center shrink-0">
+            <GraduationCap size={22} />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="inline-flex items-center rounded-full bg-[#E6EEFD] text-[#2457BD] text-[10.5px] font-bold px-2 py-0.5">
+              Mitra {campus.name}
+            </span>
+            <span className="block mt-1 text-[14px] font-bold text-[#16213A]">
+              {campus.remaining > 0
+                ? `${campus.remaining} dari ${campus.sessionsPerStudent} sesi gratis tersisa bulan ini`
+                : 'Sesi gratis bulan ini sudah terpakai'}
+            </span>
+            <span className="block text-[12px] text-[#5F6C85]">
+              {campus.remaining > 0 ? 'Pilih psikolog mana pun, biaya Rp0.' : 'Jatah kembali awal bulan depan.'}
+            </span>
+          </span>
+          <ChevronRight size={18} className="text-[#97A2B8] shrink-0" />
+        </button>
+      )}
 
       {/* Banner Jadwalkan Konsultasi */}
       <section className="relative overflow-hidden rounded-[22px] bg-[#2F6BE0] text-white p-[18px]">

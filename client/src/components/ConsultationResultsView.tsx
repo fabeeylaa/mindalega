@@ -103,7 +103,7 @@ export function ConsultationResultsView({
   const psychOf = (id: string) => psychologists.find((p) => p.id === id);
 
   return (
-    <div className="px-5 pt-4 pb-6 space-y-4 lg:px-10 lg:max-w-[860px]" data-testid="results-view">
+    <div className="px-5 pt-4 pb-6 space-y-4" data-testid="results-view">
       <div className="rounded-[16px] bg-[#E6EEFD] px-4 py-3 flex items-start gap-2.5 text-[12px] text-[#2457BD]">
         <Lock size={15} className="shrink-0 mt-0.5" />
         <p className="leading-snug">

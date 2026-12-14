@@ -341,10 +341,13 @@ export function computeSessionPrice(
   basePrice: number,
   originalPrice: number | undefined,
   plusActive: boolean,
+  /** true kalau mahasiswa kampus mitra masih punya sisa kuota sesi gratis bulan ini. */
+  campusFree = false,
 ): {
   finalPrice: number;
   crossedPrice: number | undefined;
   isPlusDiscount: boolean;
+  isCampus?: boolean;
 } {
   if (basePrice <= 0) {
     return {
@@ -352,6 +355,9 @@ export function computeSessionPrice(
       crossedPrice: originalPrice,
       isPlusDiscount: false,
     };
+  }
+  if (campusFree) {
+    return { finalPrice: 0, crossedPrice: basePrice, isPlusDiscount: false, isCampus: true };
   }
   if (!plusActive) {
     return {

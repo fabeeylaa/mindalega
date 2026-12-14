@@ -11,8 +11,11 @@ import type {
   ScreeningResult,
   ScreenId,
   MindaLegaState,
+  PaymentCheckout,
+  PaymentStatus,
   SessionMode,
 } from './types/mindalega';
+import { PaymentSheet } from './components/PaymentSheet';
 import {
   computeGardenPlacement,
   getRemainingFreeJournalMessages,
@@ -223,6 +226,8 @@ function MindaLegaApp({
     () => initialState.bookings.find((b) => b.status === 'akan_datang')?.id ?? null,
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // Popup pembayaran yang sedang terbuka (konsultasi berbayar / langganan Plus).
+  const [checkout, setCheckout] = useState<{ checkout: PaymentCheckout; purpose: 'konsultasi' | 'langganan' | 'lanjut' } | null>(null);
   const [focusResultId, setFocusResultId] = useState<string | null>(null);
 
   const currentScreen = historyStack[historyStack.length - 1];
@@ -411,11 +416,18 @@ function MindaLegaApp({
     const psych = psychologists.find((p) => p.id === payload.psychologistId);
     try {
       // Booking dibuat di server; server juga mengirim pesan konfirmasi ke kotak masuk.
-      const { booking, inbox } = await api.createBooking(payload);
+      const res = await api.createBooking(payload);
+      if (res.payment) {
+        // Sesi berbayar: buka popup pembayaran. Jadwal dibuat setelah pembayaran berhasil.
+        setCheckout({ checkout: res.payment, purpose: 'konsultasi' });
+        return;
+      }
+      const { booking, inbox, campus } = res;
       setAppState((prev) => ({
         ...prev,
         bookings: [booking, ...prev.bookings],
         inbox,
+        campus,
       }));
       setActiveBookingId(booking.id);
       setToastMessage(`Sesi dengan ${psych?.name ?? 'psikolog'} berhasil dipesan.`);
@@ -466,7 +478,10 @@ function MindaLegaApp({
         b.id === bookingId ? { ...b, status: 'dibatalkan' } : b,
       ),
     }));
-    sync(api.updateBooking(bookingId, { status: 'dibatalkan' }));
+    sync(
+      api.updateBooking(bookingId, { status: 'dibatalkan' }).then(() => api.getCampus()),
+      ({ campus }) => setAppState((prev) => ({ ...prev, campus })),
+    );
     setToastMessage('Jadwal sesi dibatalkan.');
   };
 
@@ -524,10 +539,33 @@ function MindaLegaApp({
   };
 
   const handleSubscribePlus = (paymentMethod: string) => {
-    sync(api.subscribePlus(paymentMethod), (subscription) => {
-      setAppState((prev) => ({ ...prev, subscription }));
-      setToastMessage(`MindaLega Plus aktif lewat ${paymentMethod}.`);
-    });
+    sync(api.subscribePlus(paymentMethod), ({ payment }) => setCheckout({ checkout: payment, purpose: 'langganan' }));
+  };
+
+  /** Popup pembayaran ditutup: muat ulang data kalau berhasil (Plus aktif / jadwal baru). */
+  const handlePaymentDone = async (status: PaymentStatus) => {
+    const purpose = checkout?.purpose;
+    setCheckout(null);
+    if (status === 'berhasil') {
+      try {
+        const fresh = await api.getState();
+        setAppState(fresh.state);
+      } catch {
+        // abaikan, data akan termuat ulang berikutnya
+      }
+      if (purpose === 'konsultasi') {
+        setToastMessage('Pembayaran berhasil. Jadwal konsultasimu sudah dibuat.');
+        navigate('jadwal');
+      } else if (purpose === 'langganan') {
+        setToastMessage('Pembayaran berhasil. MindaLega Plus aktif!');
+      } else {
+        setToastMessage('Pembayaran berhasil.');
+      }
+    } else if (status === 'menunggu') {
+      setToastMessage('Pembayaran menunggu. Lanjutkan kapan saja dari Profil > Riwayat pembayaran.');
+    } else if (status === 'gagal' || status === 'kedaluwarsa') {
+      setToastMessage('Pembayaran tidak berhasil. Kamu bisa mencoba lagi.');
+    }
   };
 
   const handleDowngradeToFree = () => {
@@ -588,6 +626,10 @@ function MindaLegaApp({
       hideTopBar={isOnboarding}
       hideBottomNav={isOnboarding || isConsultation}
     >
+      {checkout && (
+        <PaymentSheet key={checkout.checkout.orderId} checkout={checkout.checkout} onDone={(status) => void handlePaymentDone(status)} />
+      )}
+
       {toastMessage && (
         <div
           role="status"
@@ -631,6 +673,7 @@ function MindaLegaApp({
           psychologists={psychologists}
           bookings={appState.bookings}
           subscription={appState.subscription}
+          campus={appState.campus ?? null}
           onSelectMood={handleSelectMood}
           onNavigate={navigate}
           onSelectFeeling={(feelingId) => {
@@ -659,6 +702,7 @@ function MindaLegaApp({
           psychologists={psychologists}
           selectedFeelingId={selectedFeelingId}
           plusActive={plusActive}
+          campus={appState.campus ?? null}
           onClearFeeling={() => setSelectedFeelingId(null)}
           onSelectPsychologist={(id) => {
             setSelectedPsychologistId(id);
@@ -672,6 +716,7 @@ function MindaLegaApp({
         <PsychologistDetailView
           psychologist={activePsychologist}
           plusActive={plusActive}
+          campus={appState.campus ?? null}
           onOpenPremium={() => navigate('premium')}
           onBookSession={handleBookSession}
         />
@@ -755,6 +800,7 @@ function MindaLegaApp({
           reminderEnabled={appState.reminderEnabled}
           subscription={appState.subscription}
           campus={appState.campus ?? null}
+          onResumePayment={(c) => setCheckout({ checkout: c, purpose: 'lanjut' })}
           onToggleAnonymous={(val) => updateSettings({ anonymousMode: val })}
           onToggleReduceMotion={(val) => updateSettings({ reduceMotionPref: val })}
           onToggleReminder={(val) => updateSettings({ reminderEnabled: val })}

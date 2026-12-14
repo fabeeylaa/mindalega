@@ -1,0 +1,30 @@
+# Blueprint Render untuk backend MindaLega (Express API).
+# Frontend tetap di Vercel; Vercel meneruskan /api/* ke service ini (lihat vercel.json).
+services:
+  - type: web
+    name: mindalega-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm install --include=dev && npm run build
+    # Migrasi otomatis tiap deploy (aman diulang), lalu jalankan server.
+    startCommand: node dist/db/migrate.js && node dist/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: REALTIME_MODE
+        value: poll
+      - key: APP_TIMEZONE
+        value: Asia/Jakarta
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

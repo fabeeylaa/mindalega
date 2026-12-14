@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like, lte, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import {
@@ -14,11 +14,14 @@ import {
   users,
 } from '../db/schema.js';
 import { env } from '../env.js';
-import { currentMonthRange } from '../lib/campus.js';
+import { CAMPUS_DEMO_PREFIX, currentMonthRange } from '../lib/campus.js';
+import { clearCampusSamples, seedCampusSamples } from '../db/campusDemo.js';
+import { expireStale } from '../lib/payments.js';
 import { toCsv } from '../lib/csv.js';
 import { ISO_DATE_RE, isoDate } from '../lib/dates.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { PLUS_PRICE } from './subscription.js';
+import { clearRiskSamples, seedRiskSamples } from '../db/adminDemoSeed.js';
 
 /**
  * Portal ADMIN (pemilik/pengembang MindaLega). Dipasang di /api/admin dengan
@@ -219,6 +222,7 @@ adminRouter.get(
       };
     });
 
+    await expireStale();
     const tx = await db
       .select({ p: payments, userName: users.name, psychName: psychologists.name })
       .from(payments)
@@ -233,7 +237,7 @@ adminRouter.get(
       trend,
       transactions: tx.map(({ p, userName, psychName }) => ({
         id: p.id,
-        code: `TRX-${p.id.slice(0, 8).toUpperCase()}`,
+        code: p.orderId ?? `TRX-${p.id.slice(0, 8).toUpperCase()}`,
         createdAt: p.createdAt.toISOString(),
         type: p.type,
         description: p.type === 'langganan' ? 'MindaLega Plus 1 bulan' : `Sesi dengan ${psychName ?? 'psikolog'}`,
@@ -323,6 +327,23 @@ adminRouter.patch(
 
 // ---------------------------------------------------- Sinyal risiko (agregat)
 
+// Data contoh untuk demo: hanya memakai pasien contoh @demo.mindalega.id.
+adminRouter.post(
+  '/risk/contoh',
+  asyncHandler(async (_req, res) => {
+    const created = await db.transaction((tx) => seedRiskSamples(tx));
+    res.json({ created });
+  }),
+);
+
+adminRouter.delete(
+  '/risk/contoh',
+  asyncHandler(async (_req, res) => {
+    const removed = await db.transaction((tx) => clearRiskSamples(tx));
+    res.json({ removed });
+  }),
+);
+
 adminRouter.get(
   '/risk',
   asyncHandler(async (_req, res) => {
@@ -399,6 +420,11 @@ async function campusList() {
     .select({ campusId: users.campusId, n })
     .from(users)
     .groupBy(users.campusId);
+  const demo = await db
+    .select({ campusId: users.campusId, n })
+    .from(users)
+    .where(like(users.email, `${CAMPUS_DEMO_PREFIX}%`))
+    .groupBy(users.campusId);
   return list.map((c) => {
     const u = usage.find((x) => x.campusId === c.id);
     const used = u?.used ?? 0;
@@ -415,6 +441,7 @@ async function campusList() {
       usagePct: c.monthlyQuota > 0 ? Math.min(1, used / c.monthlyQuota) : 0,
       studentsUsingThisMonth: u?.students ?? 0,
       studentsRegistered: students.find((s) => s.campusId === c.id)?.n ?? 0,
+      demoStudents: demo.find((d) => d.campusId === c.id)?.n ?? 0,
     };
   });
 }
@@ -469,7 +496,34 @@ adminRouter.patch(
     }
     const [updated] = await db.update(campusPartners).set(body).where(eq(campusPartners.id, req.params.id)).returning();
     if (!updated) throw new HttpError(404, 'Kampus tidak ditemukan.');
+    if (updated.active) {
+      // Mahasiswa dengan domain ini yang belum terhubung langsung ikut paketnya.
+      await db
+        .update(users)
+        .set({ campusId: updated.id })
+        .where(and(sql`lower(split_part(${users.email}, '@', 2)) = ${updated.emailDomain}`, sql`${users.campusId} is null`));
+    }
     res.json((await campusList()).find((c) => c.id === updated.id));
+  }),
+);
+
+/** Data contoh: mahasiswa contoh + pemakaian sesi bulan ini untuk satu kampus. */
+adminRouter.post(
+  '/campus/:id/contoh',
+  asyncHandler(async (req, res) => {
+    if (!z.string().uuid().safeParse(req.params.id).success) throw new HttpError(404, 'Kampus tidak ditemukan.');
+    const created = await db.transaction((tx) => seedCampusSamples(tx, req.params.id));
+    if (created === null) throw new HttpError(404, 'Kampus tidak ditemukan.');
+    res.json({ created, campus: (await campusList()).find((c) => c.id === req.params.id) });
+  }),
+);
+
+adminRouter.delete(
+  '/campus/:id/contoh',
+  asyncHandler(async (req, res) => {
+    if (!z.string().uuid().safeParse(req.params.id).success) throw new HttpError(404, 'Kampus tidak ditemukan.');
+    const removed = await db.transaction((tx) => clearCampusSamples(tx, req.params.id));
+    res.json({ removed, campus: (await campusList()).find((c) => c.id === req.params.id) });
   }),
 );
 

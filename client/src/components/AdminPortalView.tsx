@@ -11,6 +11,8 @@ import {
   RefreshCw,
   ShieldAlert,
   Stethoscope,
+  Sparkles,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -358,10 +360,29 @@ export function AdminPortalView({ user, onLogout }: { user: ApiUser; onLogout: (
               }}
             />
           )}
-          {tab === 'risiko' && risk && <RiskTab r={risk} />}
+          {tab === 'risiko' && risk && (
+            <RiskTab
+              r={risk}
+              onSamples={async (action) => {
+                try {
+                  if (action === 'buat') {
+                    const { created } = await adminApi.createRiskSamples();
+                    setToast(`${created} sinyal risiko contoh dibuat.`);
+                  } else {
+                    const { removed } = await adminApi.clearRiskSamples();
+                    setToast(removed > 0 ? `${removed} sinyal risiko contoh dihapus.` : 'Tidak ada sinyal contoh untuk dihapus.');
+                  }
+                  load();
+                } catch (err) {
+                  setToast(err instanceof Error ? err.message : 'Gagal memproses data contoh.');
+                }
+              }}
+            />
+          )}
           {tab === 'kampus' && campus && (
             <CampusTab
               list={campus}
+              onToast={setToast}
               onSaved={(c, isNew) => {
                 setCampus((prev) => (isNew ? [...(prev ?? []), c] : prev?.map((x) => (x.id === c.id ? c : x)) ?? null));
                 setToast(isNew ? `${c.name} ditambahkan.` : `Perubahan ${c.name} disimpan.`);
@@ -527,8 +548,8 @@ function RevenueTab({ r }: { r: AdminRevenue }) {
                   <td className={`${td} text-[#5F6C85]`}>{t.method ?? '-'}</td>
                   <td className={`${td} text-right tabular-nums font-semibold`}>{rupiah(t.amount)}</td>
                   <td className={td}>
-                    <Pill tone={t.status === 'berhasil' ? 'green' : t.status === 'refund' ? 'amber' : 'red'}>
-                      {t.status === 'berhasil' ? 'Berhasil' : t.status === 'refund' ? 'Refund' : 'Gagal'}
+                    <Pill tone={t.status === 'berhasil' ? 'green' : t.status === 'refund' || t.status === 'menunggu' ? 'amber' : 'red'}>
+                      {{ berhasil: 'Berhasil', refund: 'Refund', menunggu: 'Menunggu', kedaluwarsa: 'Kedaluwarsa', gagal: 'Gagal' }[t.status]}
                     </Pill>
                   </td>
                 </tr>
@@ -666,18 +687,82 @@ function PsychologistsTab({
 
 // ---------------------------------------------------------- Sinyal risiko
 
-function RiskTab({ r }: { r: AdminRisk }) {
+function RiskTab({ r, onSamples }: { r: AdminRisk; onSamples: (action: 'buat' | 'hapus') => Promise<void> }) {
   const s = r.summary;
   const handledPct = s.total > 0 ? s.handled / s.total : 0;
+  const [busy, setBusy] = useState<'buat' | 'hapus' | null>(null);
+  const run = async (action: 'buat' | 'hapus') => {
+    if (busy) return;
+    setBusy(action);
+    await onSamples(action);
+    setBusy(null);
+  };
+  const sampleBtn = 'h-9 px-3 rounded-[10px] text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60';
+
+  const explainer = (
+    <div className="rounded-[16px] bg-white border border-[#E3EAF5] p-5 space-y-3" data-testid="risk-explainer">
+      <div className="flex items-start gap-3">
+        <span className="h-9 w-9 shrink-0 rounded-[10px] bg-[#EAF1FD] text-[#2F6BE0] flex items-center justify-center">
+          <ShieldAlert size={18} />
+        </span>
+        <div className="space-y-1.5">
+          <h2 className="text-[15px] font-bold text-[#16213A]">Apa itu Sinyal Risiko?</h2>
+          <p className="text-[13px] text-[#5F6C85] leading-relaxed">
+            Sistem peringatan dini. Kalau tulisan jurnal pasien mengandung tanda krisis (misalnya ingin menyakiti diri) atau
+            skor skriningnya sangat tinggi, MindaLega otomatis mengirim sinyal ke psikolog pasien itu supaya cepat
+            ditindaklanjuti. Pasien juga langsung diarahkan ke Bantuan Darurat.
+          </p>
+          <p className="text-[13px] text-[#5F6C85] leading-relaxed">
+            Di sini admin memantau <b className="text-[#16213A]">berapa kasus yang masuk dan seberapa cepat psikolog merespons</b>.
+            Nama pasien, isi jurnal, dan jawaban skrining tidak ditampilkan; hanya psikolog pasien yang bisa melihatnya, dan hanya
+            kalau pasien mengizinkan.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pl-12 print:hidden">
+        <button
+          type="button"
+          onClick={() => run('buat')}
+          disabled={busy !== null}
+          className={`${sampleBtn} bg-[#2F6BE0] hover:bg-[#2457BD] text-white`}
+          data-testid="risk-sample-create"
+        >
+          <Sparkles size={15} /> {busy === 'buat' ? 'Membuat...' : s.total > 0 ? 'Buat ulang sinyal contoh' : 'Buat sinyal contoh'}
+        </button>
+        {s.total > 0 && (
+          <button
+            type="button"
+            onClick={() => run('hapus')}
+            disabled={busy !== null}
+            className={`${sampleBtn} border border-[#E3EAF5] text-[#5F6C85] hover:text-[#16213A] hover:bg-[#F5F8FC]`}
+            data-testid="risk-sample-clear"
+          >
+            <Trash2 size={15} /> {busy === 'hapus' ? 'Menghapus...' : 'Hapus sinyal contoh'}
+          </button>
+        )}
+        <span className="text-[12px] text-[#5F6C85]">Data contoh memakai pasien @demo.mindalega.id, data pasien asli tidak disentuh.</span>
+      </div>
+    </div>
+  );
+
+  if (s.total === 0) {
+    return (
+      <div className="space-y-5">
+        {explainer}
+        <div className="rounded-[16px] border border-dashed border-[#D6DEEB] bg-white/60 px-6 py-10 text-center" data-testid="risk-empty">
+          <p className="text-[15px] font-semibold text-[#16213A]">Belum ada sinyal risiko</p>
+          <p className="mt-1 text-[13px] text-[#5F6C85] max-w-[460px] mx-auto">
+            Kabar baik: belum ada pasien yang terdeteksi dalam kondisi krisis. Sinyal akan muncul di sini otomatis begitu ada.
+            Untuk melihat contoh tampilannya, klik <b>Buat sinyal contoh</b> di atas.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      <div className="rounded-[14px] bg-white border border-[#E3EAF5] px-4 py-3 text-[12.5px] text-[#5F6C85] flex items-start gap-2">
-        <ShieldAlert size={16} className="text-[#2F6BE0] shrink-0 mt-0.5" />
-        <span>
-          Admin hanya melihat angka dan status. Nama pasien, isi jurnal, dan jawaban skrining tidak ditampilkan di sini dan
-          hanya bisa dilihat psikolog pasien tersebut (dengan izin pasien).
-        </span>
-      </div>
+      {explainer}
       <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
         <StatTile label="Total kasus" value={num(s.total)} sub={`${num(s.last30d)} dalam 30 hari terakhir`} />
         <StatTile label="Belum ditangani" value={num(s.open)} tone={s.open > 0 ? 'bad' : undefined} sub={s.oldestOpenMin !== null ? `Terlama ${duration(s.oldestOpenMin)}` : 'Semua sudah ditangani'} />
@@ -762,8 +847,34 @@ function RiskTab({ r }: { r: AdminRisk }) {
 
 const EMPTY_CAMPUS: AdminCampusInput = { name: '', emailDomain: '', monthlyQuota: 50, sessionsPerStudent: 2, contractValue: 0, active: true };
 
-function CampusTab({ list, onSaved }: { list: AdminCampus[]; onSaved: (c: AdminCampus, isNew: boolean) => void }) {
+function CampusTab({
+  list,
+  onSaved,
+  onToast,
+}: {
+  list: AdminCampus[];
+  onSaved: (c: AdminCampus, isNew: boolean) => void;
+  onToast: (text: string) => void;
+}) {
   const [editing, setEditing] = useState<AdminCampus | 'baru' | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const runSamples = async (c: AdminCampus, action: 'buat' | 'hapus') => {
+    setBusyId(c.id);
+    try {
+      if (action === 'buat') {
+        const res = await adminApi.createCampusSamples(c.id);
+        onSaved(res.campus, false);
+        onToast(`${res.created} mahasiswa contoh ${c.name} dibuat.`);
+      } else {
+        const res = await adminApi.clearCampusSamples(c.id);
+        onSaved(res.campus, false);
+        onToast(`${res.removed} mahasiswa contoh ${c.name} dihapus.`);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal memproses data contoh.');
+    }
+    setBusyId(null);
+  };
   const active = list.filter((c) => c.active);
   const quota = active.reduce((a, c) => a + c.monthlyQuota, 0);
   const used = active.reduce((a, c) => a + c.usedThisMonth, 0);
@@ -830,9 +941,33 @@ function CampusTab({ list, onSaved }: { list: AdminCampus[]; onSaved: (c: AdminC
                     </div>
                   ))}
                 </div>
-                <button type="button" onClick={() => setEditing(c)} className="print:hidden text-[12.5px] font-semibold text-[#2F6BE0] cursor-pointer">
-                  Ubah kuota & kontrak
-                </button>
+                <div className="print:hidden flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <button type="button" onClick={() => setEditing(c)} className="text-[12.5px] font-semibold text-[#2F6BE0] cursor-pointer">
+                    Ubah kuota & kontrak
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    onClick={() => runSamples(c, 'buat')}
+                    className="text-[12.5px] font-semibold text-[#2F6BE0] cursor-pointer disabled:opacity-50"
+                    data-testid={`campus-sample-${c.emailDomain}`}
+                  >
+                    {busyId === c.id ? 'Memproses...' : c.demoStudents > 0 ? 'Buat ulang mahasiswa contoh' : 'Isi mahasiswa contoh'}
+                  </button>
+                  {c.demoStudents > 0 && (
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => runSamples(c, 'hapus')}
+                      className="text-[12.5px] font-semibold text-[#5F6C85] hover:text-[#16213A] cursor-pointer disabled:opacity-50"
+                    >
+                      Hapus contoh
+                    </button>
+                  )}
+                </div>
+                {c.demoStudents > 0 && (
+                  <p className="text-[11px] text-[#97A2B8]">Termasuk {c.demoStudents} mahasiswa contoh (data demo).</p>
+                )}
               </article>
             );
           })}

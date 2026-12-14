@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { payments, subscriptions } from '../db/schema.js';
+import { subscriptions } from '../db/schema.js';
 import { uid } from '../lib/auth.js';
 import { isoDate } from '../lib/dates.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
-import { getSubscription } from '../lib/state.js';
+import { getSubscription, getUserOrThrow } from '../lib/state.js';
+import { createCheckout } from '../lib/payments.js';
 
 export const subscriptionRouter = Router();
 
@@ -40,27 +41,25 @@ subscriptionRouter.post(
   }),
 );
 
-const subscribeSchema = z.object({ paymentMethod: z.string().trim().min(1).max(40) });
+const subscribeSchema = z.object({ paymentMethod: z.string().trim().max(40).optional() });
 
-/** Berlangganan Plus 30 hari. Pembayaran masih simulasi (belum ada payment gateway). */
+/**
+ * Berlangganan Plus 30 hari lewat payment gateway (Midtrans Snap, atau simulasi kalau kunci kosong).
+ * Mengembalikan data checkout; Plus aktif otomatis setelah pembayaran berhasil (lib/payments.ts).
+ */
 subscriptionRouter.post(
   '/subscribe',
   asyncHandler(async (req, res) => {
-    const { paymentMethod } = subscribeSchema.parse(req.body);
-    const userId = uid(req);
-    const current = await getSubscription(userId);
-    // Catat transaksi (untuk laporan pendapatan admin). Pembayaran masih simulasi.
-    await db.insert(payments).values({ userId, type: 'langganan', amount: PLUS_PRICE, method: paymentMethod });
-    res.json(
-      await save(userId, {
-        plan: 'plus',
-        trialUsed: current.trialUsed,
-        startedAt: isoDate(0),
-        endsAt: isoDate(30),
-        paymentMethod,
-        canceledAt: null,
-      }),
-    );
+    const { paymentMethod } = subscribeSchema.parse(req.body ?? {});
+    const user = await getUserOrThrow(uid(req));
+    const payment = await createCheckout({
+      user,
+      type: 'langganan',
+      amount: PLUS_PRICE,
+      preferredMethod: paymentMethod ?? null,
+      details: { title: 'MindaLega Plus 1 bulan' },
+    });
+    res.status(202).json({ payment });
   }),
 );
 

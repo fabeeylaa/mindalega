@@ -166,8 +166,11 @@ export interface HospitalItem {
 /** Paket kampus milik pasien (null kalau bukan mahasiswa kampus mitra). */
 export interface CampusInfo {
   name: string;
+  emailDomain: string;
   sessionsPerStudent: number;
   usedThisMonth: number;
+  /** Sisa sesi gratis bulan ini (jatah mahasiswa, dibatasi juga kuota kampus). */
+  remaining: number;
 }
 
 export interface MindaLegaState {
@@ -278,4 +281,35 @@ export interface ConsultationResultInput {
   followUp: FollowUpPlan;
   followUpNote?: string | null;
   progressScore?: number | null;
+}
+
+// ---- Pembayaran (payment gateway) ----
+
+export type PaymentStatus = 'menunggu' | 'berhasil' | 'gagal' | 'kedaluwarsa' | 'refund';
+
+/** Data checkout dari server (Midtrans Snap atau mode simulasi). */
+export interface PaymentCheckout {
+  orderId: string;
+  amount: number;
+  title: string;
+  status: PaymentStatus;
+  mode: 'midtrans' | 'simulasi';
+  snapToken: string | null;
+  redirectUrl: string | null;
+  clientKey: string | null;
+  snapJsUrl: string | null;
+  expiresAt: string | null;
+}
+
+export interface PaymentHistoryItem {
+  id: string;
+  orderId: string | null;
+  type: 'langganan' | 'konsultasi';
+  title: string;
+  amount: number;
+  status: PaymentStatus;
+  method: string | null;
+  createdAt: string;
+  paidAt: string | null;
+  checkout: PaymentCheckout | null;
 }

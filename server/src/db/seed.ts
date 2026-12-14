@@ -9,7 +9,8 @@ import { clearUserData, seedDemoDataForUser } from './demoData.js';
 export const DEMO_EMAIL = 'dina@sehatjiwa.id';
 export const DEMO_PASSWORD = 'sehatjiwa123';
 // Akun psikolog demo: <id>@psikolog.mindalega.id, contoh raka@psikolog.mindalega.id
-export const PSYCHOLOGIST_PASSWORD = 'psikolog123';
+// Untuk deploy publik, isi SEED_PSYCHOLOGIST_PASSWORD di env sebelum seed.
+export const PSYCHOLOGIST_PASSWORD = process.env.SEED_PSYCHOLOGIST_PASSWORD || 'psikolog123';
 
 await db.transaction(async (tx) => {
   // 1. Psikolog (upsert supaya aman dijalankan berulang kali)

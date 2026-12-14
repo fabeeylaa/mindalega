@@ -61,8 +61,8 @@ request `/api/...` ke backend (Express, port 4000).
 ### Login
 
 Saat pertama dibuka, aplikasi otomatis membuat **akun tamu** (berisi data contoh
-yang sama dengan versi AI Studio) dan menyimpan token JWT di browser, jadi alurnya
-sama seperti sebelumnya. Untuk akun tetap ada endpoint `register` dan `login`,
+yang sama dengan versi AI Studio). Sesi login disimpan server di cookie httpOnly
+(bukan localStorage), jadi tidak bisa dibaca script di browser. Untuk akun tetap ada endpoint `register` dan `login`,
 plus akun demo dari seed:
 
 - Email: `dina@sehatjiwa.id`
@@ -163,7 +163,9 @@ Endpoint baru:
 | POST | /api/results/:id/read | Pasien: tandai sudah dibaca |
 | PATCH | /api/results/:id/tasks/:index | Pasien: centang latihan |
 | GET | /api/notifications | Daftar notifikasi (sekalian membuat rekap otomatis) |
-| GET | /api/notifications/stream | Koneksi realtime (SSE) |
+| GET | /api/notifications/stream | Koneksi realtime (SSE); di Vercel menjawab 204 |
+| GET | /api/notifications/events?after= | Realtime mode poll (Vercel) |
+| POST | /api/auth/logout | Keluar (hapus cookie sesi) |
 | POST | /api/notifications/read-all | Tandai semua dibaca |
 | GET | /api/psikolog/sessions | Psikolog: daftar sesi miliknya |
 | PATCH | /api/psikolog/sessions/:bookingId/status | Psikolog: tandai sesi selesai |
@@ -171,17 +173,15 @@ Endpoint baru:
 
 ## Masalah umum
 
-**Klik link verifikasi email muncul `"API endpoint does not exist."` atau halaman app lain.**
-Port 3000 sedang dipakai aplikasi lain, jadi link itu dijawab aplikasi tersebut, bukan MindaLega.
-Sekarang link verifikasi langsung menuju backend (`http://localhost:4000/api/auth/verify?...`), jadi
-cukup daftar ulang atau klik "Kirim ulang link". Supaya setelah verifikasi kamu kembali ke halaman
-MindaLega, tutup aplikasi yang memakai port 3000 sebelum `npm run dev`. Vite sekarang memakai
-`strictPort`, jadi kalau port 3000 masih terpakai akan muncul pesan jelas, bukan pindah diam-diam ke 3001.
-Kalau memang mau pakai port lain, samakan `APP_URL` dan `CLIENT_ORIGIN` di `.env` dengan alamat frontend.
+**Daftar akun** sekarang langsung aktif (tanpa link verifikasi email). Pengamannya: password kuat
+(huruf + angka, bukan password pasaran), hash bcrypt, persetujuan Kebijakan Privasi, rate limit
+login/daftar, dan sesi di cookie httpOnly. Kalau muncul "Terlalu banyak percobaan", tunggu 15 menit.
+
+**Deploy (frontend Vercel + backend Render):** lihat `CARA_DEPLOY_VERCEL.md`.
 
 ## Catatan / batasan
 
-- Pembayaran MindaLega Plus masih simulasi (belum ada payment gateway).
+- Pembayaran memakai Midtrans Snap (sesi konsultasi & Plus). Tanpa kunci Midtrans otomatis mode simulasi. Lihat `CARA_DEPLOY_VERCEL.md` bagian 5.
 - Ruang konsultasi video/chat masih tampilan simulasi, belum ada WebRTC/realtime.
 - Konten statis UI (pilihan mood, topik perasaan, pertanyaan skrining, daftar
   rumah sakit darurat) masih di `src/data/seedData.ts`.

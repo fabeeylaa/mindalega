@@ -1,5 +1,8 @@
 import type {
   AppNotification,
+  CampusInfo,
+  PaymentCheckout,
+  PaymentHistoryItem,
   ConsultationRecap,
   ConsultationResult,
   ConsultationResultInput,
@@ -17,7 +20,7 @@ import type {
   SessionMode,
   SubscriptionInfo,
 } from '../types/mindalega';
-import { ApiError, apiRequest, getToken, setToken } from './client';
+import { ApiError, apiRequest, setToken } from './client';
 
 export interface ApiUser {
   id: string;
@@ -29,7 +32,6 @@ export interface ApiUser {
 }
 
 interface AuthResponse {
-  token: string;
   user: ApiUser;
 }
 
@@ -54,30 +56,27 @@ export const api = {
   // ---- Auth ----
   async login(email: string, password: string) {
     const res = await apiRequest<AuthResponse>('/auth/login', { body: { email, password }, auth: false });
-    setToken(res.token);
+    setToken(null); // bersihkan token lama (versi sebelum cookie)
     return res.user;
   },
-  /** Daftar akun. Server TIDAK mengirim token: user harus klik link verifikasi di email dulu. */
-  register(name: string, email: string, password: string) {
-    return apiRequest<{ needsVerification: true; email: string }>('/auth/register', {
-      body: { name, email, password },
+  /** Daftar akun: langsung aktif dan langsung masuk (sesi disimpan di cookie httpOnly). */
+  async register(name: string, email: string, password: string, agreePrivacy: boolean) {
+    const res = await apiRequest<AuthResponse>('/auth/register', {
+      body: { name, email, password, agreePrivacy },
       auth: false,
     });
-  },
-  /** Minta server mengirim ulang link verifikasi ke email. */
-  resendVerification(email: string) {
-    return apiRequest<{ ok: true; message: string }>('/auth/resend-verification', {
-      body: { email },
-      auth: false,
-    });
+    setToken(null);
+    return res.user;
   },
   async loginAsGuest() {
     const res = await apiRequest<AuthResponse>('/auth/guest', { method: 'POST', auth: false });
-    setToken(res.token);
+    setToken(null);
     return res.user;
   },
+  /** Keluar: server menghapus cookie sesi. */
   logout() {
     setToken(null);
+    void apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
   },
 
   // ---- Data ----
@@ -101,7 +100,13 @@ export const api = {
     timeSlot: string;
     period: 'pagi' | 'siang' | 'malam';
     mode: SessionMode;
-  }) => apiRequest<{ booking: Booking; inbox: InboxConversation[] }>('/bookings', { body: payload }),
+  }) =>
+    // Sesi gratis (kuota kampus) langsung jadi booking; sesi berbayar mengembalikan data pembayaran dulu.
+    apiRequest<
+      | { booking: Booking; inbox: InboxConversation[]; campus: CampusInfo | null; payment?: undefined }
+      | { payment: PaymentCheckout; booking?: undefined }
+    >('/bookings', { body: payload }),
+  getCampus: () => apiRequest<{ campus: CampusInfo | null }>('/me/campus'),
   updateBooking: (id: string, patch: Partial<Pick<Booking, 'date' | 'timeSlot' | 'status'>>) =>
     apiRequest<Booking>(`/bookings/${id}`, { method: 'PATCH', body: patch }),
 
@@ -128,8 +133,16 @@ export const api = {
     apiRequest<void>(`/inbox/${conversationId}/read`, { method: 'POST' }),
 
   startTrial: () => apiRequest<SubscriptionInfo>('/subscription/trial', { method: 'POST' }),
+  /** Mulai pembayaran Plus. Plus aktif setelah pembayaran berhasil. */
   subscribePlus: (paymentMethod: string) =>
-    apiRequest<SubscriptionInfo>('/subscription/subscribe', { body: { paymentMethod } }),
+    apiRequest<{ payment: PaymentCheckout }>('/subscription/subscribe', { body: { paymentMethod } }),
+
+  // ---- Pembayaran ----
+  getPayments: () => apiRequest<PaymentHistoryItem[]>('/payments'),
+  getPayment: (orderId: string, refresh = false) =>
+    apiRequest<PaymentCheckout>(`/payments/${orderId}${refresh ? '?refresh=1' : ''}`),
+  simulatePayment: (orderId: string, result: 'berhasil' | 'gagal', method?: string) =>
+    apiRequest<PaymentCheckout>(`/payments/${orderId}/simulate`, { body: { result, method } }),
   downgradeToFree: () => apiRequest<SubscriptionInfo>('/subscription/downgrade', { method: 'POST' }),
 
   // ---- Hasil konsultasi (pasien) ----
@@ -178,14 +191,17 @@ export interface RealtimeResultEvent {
 
 /**
  * Berlangganan notifikasi realtime (Server-Sent Events) dari server.
- * Pakai fetch (bukan EventSource) supaya token JWT tetap dikirim lewat header,
- * tidak ditaruh di URL. Kalau koneksi putus, otomatis menyambung lagi.
+ * Cookie sesi ikut terkirim otomatis. Kalau koneksi putus, otomatis menyambung lagi.
+ * Di hosting serverless (Vercel) server menjawab 204, lalu browser beralih ke polling
+ * ringan GET /api/notifications/events tiap beberapa detik.
  * Mengembalikan fungsi untuk berhenti berlangganan.
  */
 export interface RealtimeRiskEvent {
   signal: RiskSignal;
   notification: AppNotification;
 }
+
+const apiBase = () => (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
 export function subscribeRealtime(handlers: {
   onResult?: (event: RealtimeResultEvent) => void;
@@ -198,16 +214,45 @@ export function subscribeRealtime(handlers: {
   let retryTimer: number | undefined;
   let attempt = 0;
 
+  const dispatch = (event: string, data: unknown) => {
+    if (event === 'hasil_konsultasi') handlers.onResult?.(data as RealtimeResultEvent);
+    if (event === 'sinyal_risiko') handlers.onRiskSignal?.(data as RealtimeRiskEvent);
+  };
+
+  // Mode polling (Vercel): cek event baru tiap 10 detik saat tab terlihat, 60 detik saat di latar.
+  let cursor: number | null = null;
+  const startPolling = () => {
+    const poll = async () => {
+      if (stopped) return;
+      try {
+        const q = cursor === null ? '' : `?after=${cursor}`;
+        const res = await apiRequest<{ cursor: number; events: Array<{ event: string; data: unknown }> }>(
+          `/notifications/events${q}`,
+        );
+        cursor = res.cursor;
+        for (const e of res.events) dispatch(e.event, e.data);
+      } catch {
+        // gagal sementara: coba lagi di putaran berikutnya
+      }
+      if (stopped) return;
+      const delay = document.visibilityState === 'visible' ? 10_000 : 60_000;
+      retryTimer = window.setTimeout(poll, delay);
+    };
+    void poll();
+  };
+
   const connect = async () => {
     if (stopped) return;
     controller = new AbortController();
-    const token = getToken();
     try {
-      const base = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
-      const res = await fetch(`${base}/api/notifications/stream`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const res = await fetch(`${apiBase()}/api/notifications/stream`, {
+        credentials: 'include',
         signal: controller.signal,
       });
+      if (res.status === 204) {
+        startPolling();
+        return;
+      }
       if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
       if (attempt > 0) handlers.onReconnect?.();
       attempt = 0;
@@ -227,16 +272,9 @@ export function subscribeRealtime(handlers: {
             if (line.startsWith('event:')) event = line.slice(6).trim();
             else if (line.startsWith('data:')) data += line.slice(5).trim();
           }
-          if (event === 'hasil_konsultasi' && data && handlers.onResult) {
+          if (data) {
             try {
-              handlers.onResult(JSON.parse(data) as RealtimeResultEvent);
-            } catch {
-              // abaikan data rusak
-            }
-          }
-          if (event === 'sinyal_risiko' && data && handlers.onRiskSignal) {
-            try {
-              handlers.onRiskSignal(JSON.parse(data) as RealtimeRiskEvent);
+              dispatch(event, JSON.parse(data));
             } catch {
               // abaikan data rusak
             }
@@ -259,21 +297,28 @@ export function subscribeRealtime(handlers: {
   };
 }
 
+/**
+ * Tombol isi-otomatis akun demo hanya muncul saat development atau kalau VITE_DEMO_MODE=true.
+ * Untuk situs publik biarkan mati supaya password contoh tidak terpampang.
+ */
+export const DEMO_MODE = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true';
+
 /** Akun demo yang dibuat oleh `npm run db:seed` (dipakai link "Pakai akun demo"). */
 export const DEMO_ACCOUNT = { email: 'dina@sehatjiwa.id', password: 'sehatjiwa123' };
 
 /**
  * Dipanggil saat aplikasi dibuka dan setelah login/daftar berhasil.
- * - Belum ada token JWT  -> kembalikan null, App menampilkan halaman Masuk/Daftar.
- * - Token kedaluwarsa / akun tidak ada (401) -> token dihapus, juga kembali null.
- * - Token valid -> ambil state user + daftar psikolog dari server.
+ * - Belum masuk / sesi kedaluwarsa (401) -> kembalikan null, App menampilkan halaman Masuk/Daftar.
+ * - Sesi valid -> ambil state user + daftar psikolog dari server.
  */
 export async function bootstrapSession(): Promise<{
   user: ApiUser;
   state: MindaLegaState;
   psychologists: Psychologist[];
 } | null> {
-  if (!getToken()) return null;
+  // Cek sesi dulu (selalu 200) supaya console browser tidak penuh error 401 saat belum masuk.
+  const session = await apiRequest<{ user: ApiUser | null }>('/auth/session', { auth: false });
+  if (!session.user) return null;
   let stateRes: StateResponse;
   try {
     stateRes = await api.getState();

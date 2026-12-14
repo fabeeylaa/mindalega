@@ -22,11 +22,26 @@ function parseModelList(): string[] {
 }
 
 const isProduction = process.env.NODE_ENV === 'production';
+/** true saat berjalan di Vercel (fungsi serverless). */
+const isServerless = Boolean(process.env.VERCEL);
 
 export const env = {
   isProduction,
+  isServerless,
   port: Number(process.env.PORT ?? 4000),
-  databaseUrl: required('DATABASE_URL', 'postgres://sehatjiwa:sehatjiwa@localhost:5432/sehatjiwa'),
+  // Di Vercel/production wajib diisi (mis. connection string Neon atau Supabase).
+  databaseUrl: required(
+    'DATABASE_URL',
+    isProduction || isServerless ? undefined : 'postgres://sehatjiwa:sehatjiwa@localhost:5432/sehatjiwa',
+  ),
+  // Realtime: 'sse' (satu server, mis. laptop/VPS) atau 'poll' (serverless seperti Vercel).
+  realtimeMode: (process.env.REALTIME_MODE === 'poll' || process.env.REALTIME_MODE === 'sse'
+    ? process.env.REALTIME_MODE
+    : isServerless
+      ? 'poll'
+      : 'sse') as 'sse' | 'poll',
+  // Cookie sesi (httpOnly). Secure otomatis aktif di production/Vercel (HTTPS).
+  cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : isProduction || isServerless,
   // Di production JWT_SECRET wajib diisi; di development ada nilai default agar gampang dicoba.
   jwtSecret: required('JWT_SECRET', isProduction ? undefined : 'dev-only-ganti-di-production'),
   geminiApiKey: (process.env.GEMINI_API_KEY ?? '').trim(),
@@ -36,9 +51,19 @@ export const env = {
   geminiModels: parseModelList(),
   // Batas tunggu satu model (milidetik) dan batas total semua percobaan.
   geminiTimeoutMs: Math.max(5000, Number(process.env.GEMINI_TIMEOUT_MS) || 20000),
-  geminiTotalTimeoutMs: Math.max(10000, Number(process.env.GEMINI_TOTAL_TIMEOUT_MS) || 60000),
+  // Di Vercel default 45 detik supaya masih di bawah batas durasi fungsi (60 detik di vercel.json).
+  geminiTotalTimeoutMs: Math.max(10000, Number(process.env.GEMINI_TOTAL_TIMEOUT_MS) || (isServerless ? 45000 : 60000)),
   // Lama model yang sedang penuh dilewati dulu (milidetik).
   geminiCooldownMs: Math.max(0, Number(process.env.GEMINI_COOLDOWN_MS) || 120000),
+  // Payment gateway Midtrans (Snap). Kosongkan kunci = mode simulasi untuk demo.
+  midtrans: {
+    serverKey: (process.env.MIDTRANS_SERVER_KEY ?? '').trim(),
+    clientKey: (process.env.MIDTRANS_CLIENT_KEY ?? '').trim(),
+    // false = sandbox (uji coba, uang tidak sungguhan). true hanya setelah akun Midtrans production disetujui.
+    isProduction: process.env.MIDTRANS_IS_PRODUCTION === 'true',
+  },
+  // Tombol "bayar simulasi" hanya aktif kalau kunci Midtrans kosong. Bisa dimatikan paksa dengan PAYMENT_SIMULATION=false.
+  paymentSimulation: process.env.PAYMENT_SIMULATION !== 'false',
   clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://localhost:3000',
   timezone: process.env.APP_TIMEZONE ?? 'Asia/Jakarta',
   // Alamat frontend, dipakai untuk membuat link verifikasi di email.

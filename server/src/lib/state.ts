@@ -120,7 +120,7 @@ export async function buildAppState(userId: string) {
       dailyJournalDate: today,
       consultationResults: results,
       notifications: notifs,
-      campus: await getCampusInfo(user.campusId, userId),
+      campus: await getCampusInfo(user),
     },
   };
 }

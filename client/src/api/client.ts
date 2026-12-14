@@ -1,5 +1,6 @@
 // Pembungkus fetch untuk semua panggilan ke backend Express (/api/...).
-// Token JWT disimpan di localStorage; data aplikasinya sendiri sekarang ada di PostgreSQL.
+// Sesi login disimpan server di cookie httpOnly (tidak bisa dibaca JavaScript), jadi
+// frontend tidak lagi menyimpan token di localStorage.
 
 const TOKEN_KEY = 'sehatjiwa_token';
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -14,35 +15,34 @@ export class ApiError extends Error {
   }
 }
 
+/** @deprecated Sesi sekarang memakai cookie httpOnly. Selalu null. */
 export function getToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
-export function setToken(token: string | null): void {
+/** @deprecated Hanya membersihkan token lama di localStorage dari versi sebelumnya. */
+export function setToken(_token: string | null): void {
   try {
-    if (token) window.localStorage.setItem(TOKEN_KEY, token);
-    else window.localStorage.removeItem(TOKEN_KEY);
+    window.localStorage.removeItem(TOKEN_KEY);
   } catch {
     // abaikan (mis. mode privat)
   }
 }
 
+/** Header wajib untuk permintaan yang mengubah data (perlindungan CSRF, lihat server/src/lib/auth.ts). */
+export const CSRF_HEADER = { 'X-MindaLega': '1' } as const;
+
 export async function apiRequest<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...CSRF_HEADER };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  const token = getToken();
-  if (options.auth !== false && token) headers.Authorization = `Bearer ${token}`;
 
   const response = await fetch(`${API_BASE}/api${path}`, {
     method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
     headers,
+    credentials: 'include',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 

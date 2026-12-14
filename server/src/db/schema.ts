@@ -1,5 +1,6 @@
 import {
   type AnyPgColumn,
+  bigserial,
   boolean,
   date,
   index,
@@ -30,7 +31,7 @@ export const screeningLevelEnum = pgEnum('screening_level', ['ringan', 'sedang',
 export const userRoleEnum = pgEnum('user_role', ['pasien', 'psikolog', 'admin']);
 export const psychologistStatusEnum = pgEnum('psychologist_status', ['menunggu', 'aktif', 'nonaktif']);
 export const paymentTypeEnum = pgEnum('payment_type', ['langganan', 'konsultasi']);
-export const paymentStatusEnum = pgEnum('payment_status', ['berhasil', 'gagal', 'refund']);
+export const paymentStatusEnum = pgEnum('payment_status', ['berhasil', 'gagal', 'refund', 'menunggu', 'kedaluwarsa']);
 export const followUpEnum = pgEnum('follow_up_plan', ['tidak_perlu', '1_minggu', '2_minggu', '1_bulan']);
 export const riskLevelEnum = pgEnum('risk_level', ['tinggi', 'krisis']);
 export const riskSourceEnum = pgEnum('risk_source', ['jurnal', 'skrining']);
@@ -51,6 +52,8 @@ export const users = pgTable('users', {
   dailyJournalCount: integer('daily_journal_count').notNull().default(0),
   dailyJournalDate: date('daily_journal_date'),
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  /** Kapan pengguna menyetujui Kebijakan Privasi saat mendaftar. */
+  privacyAcceptedAt: timestamp('privacy_accepted_at', { withTimezone: true }),
   verifyTokenHash: text('verify_token_hash'),
   verifyTokenExpiresAt: timestamp('verify_token_expires_at', { withTimezone: true }),
   verifyEmailSentAt: timestamp('verify_email_sent_at', { withTimezone: true }),
@@ -147,6 +150,18 @@ export const bookings = pgTable(
 );
 
 /** Transaksi pembayaran (langganan Plus dan sesi konsultasi berbayar). Masih simulasi. */
+/** Isi kolom payments.details. */
+export interface PaymentDetails {
+  title: string;
+  booking?: {
+    psychologistId: string;
+    date: string;
+    timeSlot: string;
+    period: 'pagi' | 'siang' | 'malam';
+    mode: 'chat' | 'video';
+  };
+}
+
 export const payments = pgTable(
   'payments',
   {
@@ -160,6 +175,18 @@ export const payments = pgTable(
     status: paymentStatusEnum('status').notNull().default('berhasil'),
     bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'set null' }),
     psychologistId: text('psychologist_id').references(() => psychologists.id),
+    /** Nomor pesanan unik yang dikirim ke payment gateway (mis. ML-20261214-AB12CD34). */
+    orderId: text('order_id').unique(),
+    /** 'midtrans' atau 'simulasi' (mode demo tanpa kunci). Transaksi lama: null. */
+    provider: text('provider'),
+    providerTransactionId: text('provider_transaction_id'),
+    snapToken: text('snap_token'),
+    redirectUrl: text('redirect_url'),
+    /** Rincian pesanan: judul + data jadwal yang dibuat setelah pembayaran berhasil. */
+    details: jsonb('details').$type<PaymentDetails>(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('payments_created_idx').on(t.createdAt), index('payments_user_idx').on(t.userId)],
@@ -356,4 +383,37 @@ export const notifications = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('notif_user_idx').on(t.userId, t.createdAt)],
+);
+
+/**
+ * Pencatat percobaan untuk rate limit (login, daftar, tamu).
+ * Disimpan di database supaya tetap berlaku walau server berjalan di banyak instance (Vercel).
+ */
+export const rateLimitHits = pgTable(
+  'rate_limit_hits',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    key: text('key').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('rate_limit_key_idx').on(t.key, t.createdAt)],
+);
+
+/**
+ * Kotak keluar event realtime untuk hosting serverless (Vercel).
+ * Di sana koneksi SSE tidak bisa dibagi antar-instance, jadi browser mengambil event baru
+ * dari tabel ini secara berkala (polling ringan). Event lebih dari 1 hari dibersihkan otomatis.
+ */
+export const realtimeEvents = pgTable(
+  'realtime_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    event: text('event').notNull(),
+    data: jsonb('data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('realtime_user_idx').on(t.userId, t.id)],
 );

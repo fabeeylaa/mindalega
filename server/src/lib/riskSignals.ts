@@ -139,7 +139,7 @@ export async function recordRiskSignal(input: {
 
       const dto = toRiskSignal(signal, patient);
       for (const n of notifs) {
-        publish(n.userId, 'sinyal_risiko', { signal: dto, notification: toNotification(n) });
+        await publish(n.userId, 'sinyal_risiko', { signal: dto, notification: toNotification(n) });
       }
       notified += 1;
     }

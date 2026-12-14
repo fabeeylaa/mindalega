@@ -1,14 +1,15 @@
 import { Router } from 'express';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { bookings, campusPartners, conversationMessages, conversations, payments, psychologists } from '../db/schema.js';
+import { bookings, psychologists } from '../db/schema.js';
 import { uid } from '../lib/auth.js';
 import { ISO_DATE_RE } from '../lib/dates.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { getInbox, getSubscription, getUserOrThrow, hasPlusAccess } from '../lib/state.js';
-import { campusUsage } from '../lib/campus.js';
+import { getCampusInfo, resolveStudentCampus } from '../lib/campus.js';
 import { toBooking } from '../lib/serializers.js';
+import { createCheckout, insertBooking } from '../lib/payments.js';
 
 export const bookingsRouter = Router();
 
@@ -66,62 +67,35 @@ bookingsRouter.post(
       );
     if (clash) throw new HttpError(409, 'Kamu sudah punya sesi di jam itu. Coba pilih jam lain ya.');
 
-    // Paket kampus: sesi dengan psikolog mitra kampus memakai kuota kampus si mahasiswa.
-    let campusId: string | null = null;
-    if (psych.campusCovered && user.campusId) {
-      const [campus] = await db.select().from(campusPartners).where(eq(campusPartners.id, user.campusId));
-      if (campus?.active) {
-        const usage = await campusUsage(campus.id, userId);
-        if (usage.studentUsed >= campus.sessionsPerStudent) {
-          throw new HttpError(409, `Jatah ${campus.sessionsPerStudent} sesi gratis dari kampusmu bulan ini sudah terpakai.`);
-        }
-        if (usage.campusUsed >= campus.monthlyQuota) {
-          throw new HttpError(409, 'Kuota sesi gratis kampusmu bulan ini sudah habis. Coba pilih psikolog lain ya.');
-        }
-        campusId = campus.id;
-      }
-    }
+    // Paket kampus: mahasiswa kampus mitra memakai kuota sesi gratis (semua psikolog) selama masih ada.
+    // Setelah kuota habis, sesi kembali berbayar seperti biasa.
+    const student = await resolveStudentCampus(user);
+    const campusId = student && student.remaining > 0 ? student.campus.id : null;
 
     // Harga sesi berbayar (Plus hemat 15%, sama dengan tampilan di aplikasi).
     const plus = hasPlusAccess(await getSubscription(userId));
-    const price = psych.campusCovered ? 0 : plus ? Math.round(psych.price * 0.85) : psych.price;
+    const price = campusId || psych.campusCovered ? 0 : plus ? Math.round(psych.price * 0.85) : psych.price;
 
-    const booking = await db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(bookings)
-        .values({ userId, ...body, shareSummary: user.shareSummaryToPsychologist, campusId })
-        .returning();
-
-      if (price > 0) {
-        await tx.insert(payments).values({
-          userId,
-          type: 'konsultasi',
-          amount: price,
-          method: 'simulasi',
-          bookingId: created.id,
-          psychologistId: psych.id,
-        });
-      }
-
-      const [conv] = await tx
-        .insert(conversations)
-        .values({ userId, psychologistId: body.psychologistId, unreadCount: 1 })
-        .onConflictDoUpdate({
-          target: [conversations.userId, conversations.psychologistId],
-          set: { unreadCount: sql`${conversations.unreadCount} + 1`, updatedAt: new Date() },
-        })
-        .returning();
-
-      await tx.insert(conversationMessages).values({
-        conversationId: conv.id,
-        sender: 'psychologist',
-        text: `Halo ${user.name}! Jadwal konsultasi ${body.mode === 'video' ? 'Video Call' : 'Chat'} kita pada jam ${body.timeSlot} WIB sudah terkonfirmasi ya.`,
-        time: 'Baru saja',
+    // Sesi berbayar: buat transaksi dulu. Jadwal baru dibuat setelah pembayaran berhasil (lib/payments.ts).
+    if (price > 0) {
+      const payment = await createCheckout({
+        user,
+        type: 'konsultasi',
+        amount: price,
+        psychologistId: psych.id,
+        details: {
+          title: `Konsultasi ${body.mode === 'video' ? 'video' : 'chat'} · ${psych.name}`,
+          booking: { psychologistId: body.psychologistId, date: body.date, timeSlot: body.timeSlot, period: body.period, mode: body.mode },
+        },
       });
-      return created;
-    });
+      res.status(202).json({ payment });
+      return;
+    }
 
-    res.status(201).json({ booking: toBooking(booking), inbox: await getInbox(userId) });
+    // Gratis (kuota kampus / psikolog yang ditanggung): langsung dibuat.
+    const booking = await db.transaction((tx) => insertBooking(tx, user, body, campusId));
+
+    res.status(201).json({ booking: toBooking(booking), inbox: await getInbox(userId), campus: await getCampusInfo(user) });
   }),
 );
 

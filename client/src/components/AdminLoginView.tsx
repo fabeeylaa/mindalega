@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, Mail, ShieldCheck } from 'lucide-react';
-import { api } from '../api/mindalega';
+import { api, DEMO_MODE } from '../api/mindalega';
 import { BrandLogo } from './BrandLogo';
 
 /**
@@ -69,6 +69,8 @@ export function AdminLoginView({ onAuthenticated, onBack }: { onAuthenticated: (
           {loading ? 'Memeriksa...' : 'Masuk'}
         </button>
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12.5px] text-[#5F6C85]">
+          {DEMO_MODE && (
+          <>
           <button
             type="button"
             onClick={() => {
@@ -82,6 +84,8 @@ export function AdminLoginView({ onAuthenticated, onBack }: { onAuthenticated: (
             Pakai akun admin demo
           </button>
           <span aria-hidden="true">·</span>
+          </>
+          )}
           <button type="button" onClick={onBack} className="hover:text-[#16213A] hover:underline cursor-pointer">
             Kembali ke halaman masuk
           </button>

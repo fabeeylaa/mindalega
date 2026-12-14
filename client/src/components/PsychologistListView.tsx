@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Search, Star, X } from 'lucide-react';
-import type { Psychologist, PsychologistFilter } from '../types/mindalega';
+import type { CampusInfo, Psychologist, PsychologistFilter } from '../types/mindalega';
 import { FEELING_TOPICS } from '../data/seedData';
 import { computeSessionPrice, filterPsychologists, formatRupiah } from '../utils/logic';
 import { PsychologistAvatar } from './MoodVisuals';
@@ -9,6 +9,7 @@ interface PsychologistListViewProps {
   psychologists: Psychologist[];
   selectedFeelingId: string | null;
   plusActive: boolean;
+  campus?: CampusInfo | null;
   onClearFeeling: () => void;
   onSelectPsychologist: (id: string) => void;
   onOpenPremium: () => void;
@@ -27,6 +28,7 @@ export function PsychologistListView({
   psychologists,
   selectedFeelingId,
   plusActive,
+  campus = null,
   onClearFeeling,
   onSelectPsychologist,
   onOpenPremium,
@@ -142,7 +144,7 @@ export function PsychologistListView({
           </div>
         ) : (
           filtered.map((p) => {
-            const pricing = computeSessionPrice(p.price, p.originalPrice, plusActive);
+            const pricing = computeSessionPrice(p.price, p.originalPrice, plusActive, (campus?.remaining ?? 0) > 0);
             return (
               <button
                 key={p.id}
@@ -151,10 +153,11 @@ export function PsychologistListView({
                 className="w-full text-left rounded-[20px] bg-white shadow-[0_6px_20px_rgba(40,72,140,0.07),0_1px_3px_rgba(40,72,140,0.05)] p-3.5 transition-transform hover:-translate-y-0.5 cursor-pointer space-y-3"
                 data-testid={`psychologist-card-${p.id}`}
               >
-                {(p.campusCovered || pricing.isPlusDiscount) && (
+                {(p.campusCovered || pricing.isPlusDiscount || pricing.isCampus) && (
                   <p className="text-[11px] font-semibold text-[#2F6BE0]">
                     {[
-                      p.campusCovered ? p.campusLabel || 'Ditanggung kampus kamu' : null,
+                      pricing.isCampus && campus ? `Gratis · kuota ${campus.name}` : null,
+                      !pricing.isCampus && p.campusCovered ? p.campusLabel || 'Ditanggung kampus kamu' : null,
                       pricing.isPlusDiscount ? 'Hemat 15% Plus' : null,
                     ]
                       .filter(Boolean)

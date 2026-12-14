@@ -7,6 +7,7 @@ import { clearUserData, seedDemoDataForUser } from '../db/demoData.js';
 import { uid } from '../lib/auth.js';
 import { asyncHandler } from '../lib/http.js';
 import { buildAppState, getUserOrThrow } from '../lib/state.js';
+import { getCampusInfo } from '../lib/campus.js';
 
 export const meRouter = Router();
 
@@ -15,6 +16,14 @@ meRouter.get(
   '/state',
   asyncHandler(async (req, res) => {
     res.json(await buildAppState(uid(req)));
+  }),
+);
+
+/** Paket kampus + sisa kuota bulan ini (dipanggil ulang setelah memesan/membatalkan sesi). */
+meRouter.get(
+  '/campus',
+  asyncHandler(async (req, res) => {
+    res.json({ campus: await getCampusInfo(await getUserOrThrow(uid(req))) });
   }),
 );
 

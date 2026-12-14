@@ -1,0 +1,3 @@
+# Backend jalan di Render, jadi Vercel cukup build frontend (folder client).
+api
+server

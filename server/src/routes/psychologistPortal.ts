@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { CAMPUS_DEMO_PREFIX } from '../lib/campus.js';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import {
@@ -49,7 +50,8 @@ psychologistPortalRouter.get(
       .from(bookings)
       .innerJoin(users, eq(users.id, bookings.userId))
       .leftJoin(consultationResults, eq(consultationResults.bookingId, bookings.id))
-      .where(eq(bookings.psychologistId, me))
+      // Mahasiswa contoh (tombol demo Paket Kampus) tidak ditampilkan supaya portal psikolog tetap bersih.
+      .where(and(eq(bookings.psychologistId, me), sql`coalesce(${users.email}, '') not like ${CAMPUS_DEMO_PREFIX + '%'}`))
       .orderBy(desc(bookings.date), desc(bookings.timeSlot))
       .limit(100);
 
@@ -252,7 +254,7 @@ psychologistPortalRouter.put(
     });
 
     // Realtime: kirim langsung ke tab pasien yang sedang terbuka.
-    publish(booking.userId, 'hasil_konsultasi', {
+    await publish(booking.userId, 'hasil_konsultasi', {
       result,
       notification,
       inbox: await getInbox(booking.userId),

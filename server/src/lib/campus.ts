@@ -1,6 +1,6 @@
 import { and, eq, gte, lte, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { bookings, campusPartners } from '../db/schema.js';
+import { bookings, campusPartners, users } from '../db/schema.js';
 import { isoDate } from './dates.js';
 
 /** Tanggal awal & akhir bulan berjalan (YYYY-MM-DD, zona waktu aplikasi). */
@@ -36,15 +36,44 @@ export async function campusUsage(campusId: string, userId?: string) {
   return { campusUsed: total.n, studentUsed: mine.n };
 }
 
-/** Info paket kampus untuk ditampilkan di Profil pasien. */
-export async function getCampusInfo(campusId: string | null, userId: string) {
-  if (!campusId) return null;
+/** Prefix email akun mahasiswa CONTOH (dibuat tombol demo di Portal Admin). */
+export const CAMPUS_DEMO_PREFIX = 'contoh.mindalega.';
+
+/**
+ * Kampus mitra aktif milik user + sisa kuota sesi gratis bulan ini.
+ * Kalau user belum terhubung tapi domain emailnya cocok dengan kampus aktif
+ * (mis. kampus baru ditambahkan admin setelah dia daftar), langsung dihubungkan.
+ */
+export async function resolveStudentCampus(user: { id: string; email: string | null; campusId: string | null }) {
+  let campusId = user.campusId;
+  if (!campusId) {
+    const match = await findCampusByEmail(user.email);
+    if (!match?.active) return null;
+    await db.update(users).set({ campusId: match.id }).where(eq(users.id, user.id));
+    campusId = match.id;
+  }
   const [campus] = await db.select().from(campusPartners).where(eq(campusPartners.id, campusId));
   if (!campus || !campus.active) return null;
-  const usage = await campusUsage(campus.id, userId);
+  const usage = await campusUsage(campus.id, user.id);
+  const remaining = Math.max(
+    0,
+    Math.min(campus.sessionsPerStudent - usage.studentUsed, campus.monthlyQuota - usage.campusUsed),
+  );
+  return { campus, usage, remaining };
+}
+
+/**
+ * Info paket kampus untuk aplikasi pasien. Hanya berisi nama kampus dan angka kuota;
+ * kampus tidak pernah menerima isi cerita atau identitas mahasiswa.
+ */
+export async function getCampusInfo(user: { id: string; email: string | null; campusId: string | null }) {
+  const info = await resolveStudentCampus(user);
+  if (!info) return null;
   return {
-    name: campus.name,
-    sessionsPerStudent: campus.sessionsPerStudent,
-    usedThisMonth: usage.studentUsed,
+    name: info.campus.name,
+    emailDomain: info.campus.emailDomain,
+    sessionsPerStudent: info.campus.sessionsPerStudent,
+    usedThisMonth: info.usage.studentUsed,
+    remaining: info.remaining,
   };
 }

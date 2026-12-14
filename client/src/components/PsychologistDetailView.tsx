@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarCheck, MessageSquare, Star, Video } from 'lucide-react';
-import type { Psychologist, SessionMode } from '../types/mindalega';
+import type { CampusInfo, Psychologist, SessionMode } from '../types/mindalega';
 import { formatIsoDateOffset } from '../data/seedData';
 import { computeSessionPrice, formatRupiah } from '../utils/logic';
 import { PsychologistAvatar } from './MoodVisuals';
@@ -8,6 +8,7 @@ import { PsychologistAvatar } from './MoodVisuals';
 interface PsychologistDetailViewProps {
   psychologist: Psychologist;
   plusActive: boolean;
+  campus?: CampusInfo | null;
   onOpenPremium: () => void;
   onBookSession: (payload: {
     psychologistId: string;
@@ -27,6 +28,7 @@ const SLOTS_BY_PERIOD: Record<'pagi' | 'siang' | 'malam', string[]> = {
 export function PsychologistDetailView({
   psychologist,
   plusActive,
+  campus = null,
   onOpenPremium,
   onBookSession,
 }: PsychologistDetailViewProps) {
@@ -53,7 +55,7 @@ export function PsychologistDetailView({
   );
 
   const slots = SLOTS_BY_PERIOD[period];
-  const pricing = computeSessionPrice(psychologist.price, psychologist.originalPrice, plusActive);
+  const pricing = computeSessionPrice(psychologist.price, psychologist.originalPrice, plusActive, (campus?.remaining ?? 0) > 0);
 
   const handlePeriodChange = (nextPeriod: 'pagi' | 'siang' | 'malam') => {
     setPeriod(nextPeriod);
@@ -241,7 +243,11 @@ export function PsychologistDetailView({
         <div className="flex items-center justify-between gap-3">
           <div className="tabular-nums">
             <p className="text-[11px] text-[#5F6C85]">
-              {pricing.isPlusDiscount ? 'Biaya sesi (Hemat 15% Plus)' : 'Biaya sesi 50 menit'}
+              {pricing.isCampus && campus
+                ? `Kuota ${campus.name} · sisa ${campus.remaining} sesi`
+                : pricing.isPlusDiscount
+                  ? 'Biaya sesi (Hemat 15% Plus)'
+                  : 'Biaya sesi 50 menit'}
             </p>
             <div className="flex items-baseline gap-1.5">
               {pricing.crossedPrice ? (
@@ -269,7 +275,7 @@ export function PsychologistDetailView({
             className="flex-1 min-h-[48px] rounded-[14px] bg-[#2F6BE0] hover:bg-[#2457BD] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <CalendarCheck size={18} />
-            <span>Pesan Sesi</span>
+            <span>{pricing.finalPrice > 0 ? 'Bayar & Pesan' : 'Pesan Sesi'}</span>
           </button>
         </div>
         </div>

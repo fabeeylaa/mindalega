@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
@@ -9,42 +8,14 @@ import { seedDemoDataForUser, seedStarterDataForUser } from '../db/demoData.js';
 import { requireAuth, signToken, uid } from '../lib/auth.js';
 import { asyncHandler, HttpError } from '../lib/http.js';
 import { getUserOrThrow } from '../lib/state.js';
-import { env } from '../env.js';
-import { sendVerificationEmail } from '../services/mailer.js';
 import { findCampusByEmail } from '../lib/campus.js';
+import { passwordProblem } from '../lib/password.js';
+import { assertNotLimited, clearHits, clientIp, MINUTE, recordHit } from '../lib/rateLimit.js';
+import { clearSessionCookie, readSessionCookie, setSessionCookie } from '../lib/session.js';
+import jwt from 'jsonwebtoken';
+import { env } from '../env.js';
 
 export const authRouter = Router();
-
-const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // link verifikasi berlaku 24 jam
-const RESEND_COOLDOWN_MS = 60 * 1000; // kirim ulang paling cepat tiap 60 detik
-
-const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
-
-/**
- * Buat token verifikasi baru, simpan HASH-nya di database, lalu kirim link ke email.
- * Token asli hanya ada di link email, jadi kalau database bocor token tidak bisa dipakai.
- */
-async function issueVerification(user: typeof users.$inferSelect) {
-  const token = crypto.randomBytes(32).toString('hex');
-  const now = new Date();
-  await db
-    .update(users)
-    .set({
-      verifyTokenHash: sha256(token),
-      verifyTokenExpiresAt: new Date(now.getTime() + VERIFY_TOKEN_TTL_MS),
-      verifyEmailSentAt: now,
-    })
-    .where(eq(users.id, user.id));
-  const link = `${env.appUrl}/api/auth/verify?token=${token}`;
-  await sendVerificationEmail(user.email!, user.name, link);
-}
-
-const notVerifiedError = () =>
-  new HttpError(
-    403,
-    'Email kamu belum diverifikasi. Cek inbox (atau folder spam) dan klik link verifikasinya dulu ya.',
-    'EMAIL_NOT_VERIFIED',
-  );
 
 const publicUser = (u: typeof users.$inferSelect) => ({
   id: u.id,
@@ -75,99 +46,48 @@ const registerSchema = z.object({
     .trim()
     .toLowerCase()
     .pipe(z.email('Format email belum benar.')),
-  password: z
-    .string({ error: 'Password wajib diisi.' })
-    .min(8, 'Password minimal 8 karakter.')
-    .max(100, 'Password maksimal 100 karakter.'),
+  password: z.string({ error: 'Password wajib diisi.' }).max(100, 'Password maksimal 100 karakter.'),
+  agreePrivacy: z.literal(true, { error: 'Centang persetujuan Kebijakan Privasi dulu ya.' }),
 });
 
 /**
- * Daftar akun baru.
- * 1. Validasi input (zod)  2. Cek email belum dipakai  3. Hash password (bcrypt)
- * 4. Simpan user (belum terverifikasi) + data awal kosong  5. Kirim link verifikasi ke email.
+ * Daftar akun baru, langsung aktif (tanpa link verifikasi email).
+ * Pengaman: validasi email, password kuat (lib/password.ts), persetujuan privasi,
+ * password di-hash bcrypt, rate limit per IP, dan sesi lewat cookie httpOnly.
  */
 authRouter.post(
   '/register',
   asyncHandler(async (req, res) => {
+    const ipKey = `daftar:ip:${clientIp(req)}`;
+    await assertNotLimited(ipKey, 5, 60 * MINUTE, 'Terlalu banyak pendaftaran dari jaringan ini.');
     const body = parseBody(registerSchema, req.body);
-    const [existing] = await db.select().from(users).where(eq(users.email, body.email));
-    if (existing) {
-      if (!existing.emailVerifiedAt) {
-        throw new HttpError(409, 'Email ini sudah didaftarkan tapi belum diverifikasi. Cek emailmu atau kirim ulang link-nya.', 'EMAIL_NOT_VERIFIED');
-      }
-      throw new HttpError(409, 'Email ini sudah terdaftar. Coba masuk saja.');
-    }
+    const problem = passwordProblem(body.password, body.email);
+    if (problem) throw new HttpError(400, problem);
 
+    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email));
+    if (existing) throw new HttpError(409, 'Email ini sudah terdaftar. Coba masuk saja.');
+
+    const now = new Date();
     const user = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(users)
         .values({
           name: body.name,
           email: body.email,
-          passwordHash: await bcrypt.hash(body.password, 10),
+          passwordHash: await bcrypt.hash(body.password, 12),
           // Mahasiswa kampus mitra langsung terhubung ke paket kampusnya lewat domain email.
           campusId: (await findCampusByEmail(body.email))?.id ?? null,
-          // emailVerifiedAt sengaja dikosongkan: akun belum aktif sampai link diklik.
+          emailVerifiedAt: now,
+          privacyAcceptedAt: now,
         })
         .returning();
       await seedStarterDataForUser(tx, created.id, created.name);
       return created;
     });
+    await recordHit(ipKey);
 
-    await issueVerification(user);
-
-    // Tidak ada token JWT di sini: user belum boleh masuk sebelum verifikasi.
-    res.status(201).json({ needsVerification: true, email: user.email });
-  }),
-);
-
-/**
- * Link dari email mengarah ke sini. Kalau token cocok & belum kedaluwarsa,
- * akun ditandai terverifikasi, lalu browser diarahkan kembali ke aplikasi.
- */
-authRouter.get(
-  '/verify',
-  asyncHandler(async (req, res) => {
-    const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const [user] = token
-      ? await db.select().from(users).where(eq(users.verifyTokenHash, sha256(token)))
-      : [];
-
-    if (!user) return res.redirect(`${env.appUrl}/?verify=invalid`);
-    if (!user.verifyTokenExpiresAt || user.verifyTokenExpiresAt < new Date()) {
-      return res.redirect(`${env.appUrl}/?verify=expired`);
-    }
-
-    await db
-      .update(users)
-      .set({ emailVerifiedAt: new Date(), verifyTokenHash: null, verifyTokenExpiresAt: null })
-      .where(eq(users.id, user.id));
-    res.redirect(`${env.appUrl}/?verify=success`);
-  }),
-);
-
-const resendSchema = z.object({
-  email: z
-    .string({ error: 'Email wajib diisi.' })
-    .trim()
-    .toLowerCase()
-    .pipe(z.email('Format email belum benar.')),
-});
-
-/** Kirim ulang link verifikasi. Jawabannya selalu sama supaya orang lain tidak bisa menebak email mana yang terdaftar. */
-authRouter.post(
-  '/resend-verification',
-  asyncHandler(async (req, res) => {
-    const { email } = parseBody(resendSchema, req.body);
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    if (user && !user.emailVerifiedAt) {
-      const last = user.verifyEmailSentAt?.getTime() ?? 0;
-      if (Date.now() - last < RESEND_COOLDOWN_MS) {
-        throw new HttpError(429, 'Tunggu sebentar ya, coba kirim ulang 1 menit lagi.');
-      }
-      await issueVerification(user);
-    }
-    res.json({ ok: true, message: 'Kalau email itu terdaftar dan belum diverifikasi, link baru sudah dikirim.' });
+    setSessionCookie(res, signToken(user.id));
+    res.status(201).json({ user: publicUser(user) });
   }),
 );
 
@@ -180,20 +100,57 @@ const loginSchema = z.object({
   password: z.string({ error: 'Password wajib diisi.' }).min(1, 'Password wajib diisi.'),
 });
 
-/** Masuk: cari user berdasarkan email, cocokkan password dengan hash bcrypt, lalu kirim JWT. */
+/**
+ * Masuk: cocokkan password dengan hash bcrypt, lalu simpan sesi di cookie httpOnly.
+ * Rate limit: 8 kali salah per email dan 30 kali salah per IP dalam 15 menit.
+ */
 authRouter.post(
   '/login',
   asyncHandler(async (req, res) => {
     const body = parseBody(loginSchema, req.body);
+    const emailKey = `masuk:email:${body.email}`;
+    const ipKey = `masuk:ip:${clientIp(req)}`;
+    const tooMany = 'Terlalu banyak percobaan masuk yang gagal.';
+    await assertNotLimited(emailKey, 8, 15 * MINUTE, tooMany);
+    await assertNotLimited(ipKey, 30, 15 * MINUTE, tooMany);
+
     const [user] = await db.select().from(users).where(eq(users.email, body.email));
     if (!user?.passwordHash || !(await bcrypt.compare(body.password, user.passwordHash))) {
+      await recordHit(emailKey, ipKey);
       throw new HttpError(401, 'Email atau password salah.');
     }
-    // Password benar tapi email belum diverifikasi -> tolak dulu.
-    if (user.email && !user.emailVerifiedAt) throw notVerifiedError();
-    res.json({ token: signToken(user.id), user: publicUser(user) });
+    await clearHits(emailKey);
+    setSessionCookie(res, signToken(user.id));
+    res.json({ user: publicUser(user) });
   }),
 );
+
+/**
+ * Cek sesi tanpa error: { user } kalau sudah masuk, { user: null } kalau belum.
+ * Dipakai saat aplikasi dibuka supaya browser tidak mencatat error 401 di console.
+ */
+authRouter.get(
+  '/session',
+  asyncHandler(async (req, res) => {
+    const token = readSessionCookie(req);
+    let userId: string | null = null;
+    if (token) {
+      try {
+        userId = (jwt.verify(token, env.jwtSecret) as { sub: string }).sub;
+      } catch {
+        clearSessionCookie(res);
+      }
+    }
+    const [user] = userId ? await db.select().from(users).where(eq(users.id, userId)) : [];
+    res.json({ user: user ? publicUser(user) : null });
+  }),
+);
+
+/** Keluar: hapus cookie sesi. */
+authRouter.post('/logout', (_req, res) => {
+  clearSessionCookie(res);
+  res.status(204).end();
+});
 
 /**
  * Masuk sebagai tamu (tanpa email). Dipakai link "Coba dulu tanpa akun" di
@@ -201,13 +158,17 @@ authRouter.post(
  */
 authRouter.post(
   '/guest',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const ipKey = `tamu:ip:${clientIp(req)}`;
+    await assertNotLimited(ipKey, 10, 60 * MINUTE, 'Terlalu banyak akun tamu dari jaringan ini.');
     const user = await db.transaction(async (tx) => {
       const [created] = await tx.insert(users).values({ name: 'Dina', isGuest: true }).returning();
       await seedDemoDataForUser(tx, created.id, created.name);
       return created;
     });
-    res.status(201).json({ token: signToken(user.id), user: publicUser(user) });
+    await recordHit(ipKey);
+    setSessionCookie(res, signToken(user.id));
+    res.status(201).json({ user: publicUser(user) });
   }),
 );
 
